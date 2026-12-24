@@ -189,6 +189,44 @@ Endpoint MVP:
 | POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi |
 | POST | `/api/agent/approve` | Menyetujui, menolak, atau mengubah rekomendasi |
 
+`GET /api/alerts` menghitung peringatan dari stok bahan aktif: stok `0` atau kurang berstatus `OUT_OF_STOCK`; stok positif yang sama dengan atau di bawah batas minimum berstatus `LOW_STOCK`. Jika baris inventory belum ada, stok dihitung `0`. Endpoint ini tidak menyimpan alert ke tabel `stock_alerts`.
+
+`GET /api/transactions` mengembalikan riwayat transaksi terbaru beserta item menu, kuantitas, harga satuan, dan subtotal item.
+
+Request `POST /api/transactions` menggunakan JSON:
+
+```json
+{
+  "paymentMethod": "CASH",
+  "items": [
+    {
+      "menuItemId": "1",
+      "quantity": 2
+    }
+  ],
+  "notes": "Pesanan demo"
+}
+```
+
+Server mengambil harga dari menu, menghitung kebutuhan bahan berdasarkan resep, lalu memperbarui stok dan mencatat `SALE_OUT` secara atomik. Transaksi ditolak jika menu tidak aktif/tidak ditemukan, resep belum tersedia, bahan resep tidak aktif, atau stok tidak cukup. Kegagalan membatalkan seluruh perubahan transaksi dan stok.
+
+Request `POST /api/ingredients` menggunakan JSON:
+
+```json
+{
+  "sku": "DEMO-TEA-MATCHA",
+  "name": "Bubuk Matcha",
+  "unit": "kg",
+  "categoryId": "4",
+  "supplierId": "1",
+  "minimumStock": 1.5,
+  "purchasePrice": 85000,
+  "initialQuantity": 2
+}
+```
+
+`sku`, `name`, dan `unit` wajib diisi. ID kategori dan supplier bersifat opsional; angka stok dan harga default ke `0`. Jika `initialQuantity` lebih dari `0`, API juga mencatat pergerakan stok awal.
+
 Nama enum yang disepakati:
 
 - Jenis transaksi: `IN`, `OUT`
