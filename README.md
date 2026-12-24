@@ -1,25 +1,262 @@
-# Mono Space
+# MONO_SPACE
 
-Inventory and stock management application built with Next.js, React, Tailwind CSS, and Prisma.
+MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang membantu pengguna memantau bahan, supplier, transaksi, stok minimum, dan rekomendasi pembelian dari agen AI.
 
-## Getting Started
+## Key Features
 
-Install dependencies:
+- Dashboard ringkasan stok dan transaksi.
+- Manajemen bahan, supplier, dan inventori.
+- Peringatan stok rendah.
+- Rekap laporan dan riwayat transaksi.
+- Rekomendasi agen AI berdasarkan data inventori.
+- Human-in-the-Loop approval sebelum transaksi permanen.
+- Data sintetis untuk pengujian dan demo kompetisi.
 
-```bash
-npm install
-```
+## Tech Stack
 
-Create a local environment file:
+- Next.js 16.5.3
+- React 19.3.1
+- TypeScript 5
+- Tailwind CSS 4.3.3
+- Prisma 7.10.1
+- MySQL/MariaDB
+- ESLint 10
+
+## System Prerequisites
+
+- Node.js 20 atau lebih baru.
+- npm 10 atau lebih baru.
+- MySQL atau MariaDB lokal.
+- Database lokal bernama `mono_space`.
+- Server database berjalan pada port `3307` untuk konfigurasi pengembangan default.
+
+## Environment Variables
+
+Salin `.env.example` menjadi `.env`:
 
 ```bash
 cp .env.example .env
 ```
 
-Set `DATABASE_URL` in `.env`, then start the development server:
+Variabel yang dibutuhkan:
+
+```env
+DATABASE_URL="mysql://root:@localhost:3307/mono_space"
+NODE_ENV="development"
+```
+
+Jangan commit `.env`. Gunakan `.env.example` sebagai format konfigurasi tanpa kredensial nyata.
+
+## Getting Started
+
+1. Instal dependensi:
+
+   ```bash
+   npm install
+   ```
+
+2. Buat database:
+
+   ```sql
+   CREATE DATABASE mono_space;
+   ```
+
+3. Buat `.env` berdasarkan `.env.example`.
+
+4. Validasi dan generate Prisma:
+
+   ```bash
+   npm run prisma:validate
+   npm run prisma:generate
+   ```
+
+5. Terapkan migrasi:
+
+   ```bash
+   npx prisma migrate deploy
+   ```
+
+6. Jalankan seeder ketika tersedia:
+
+   ```bash
+   npm run prisma:seed
+   ```
+
+7. Jalankan aplikasi:
+
+   ```bash
+   npm run dev
+   ```
+
+8. Buka `http://localhost:3000`.
+
+## Database Development
+
+Untuk membuat migrasi setelah mengubah `prisma/schema.prisma`:
+
+```bash
+npx prisma migrate dev --name deskripsi_perubahan
+npx prisma validate
+npx prisma generate
+```
+
+Untuk setup anggota tim:
+
+```bash
+npx prisma migrate deploy
+npx prisma db seed
+```
+
+Hindari mengedit atau menghapus migrasi yang sudah dibagikan karena dapat membuat perbedaan struktur database antaranggota tim.
+
+## Team Work Division
+
+### Backend, Database, and AI
+
+Urutan pekerjaan:
+
+1. Menyelesaikan model dan relasi Prisma.
+2. Membuat migrasi dan seed data sintetis.
+3. Membuat service untuk bahan, supplier, stok, transaksi, laporan, dan alert.
+4. Membuat Route Handler API.
+5. Membuat agen analisis stok dan prediksi kebutuhan.
+6. Mengimplementasikan tool calling dan audit aksi agen.
+7. Membuat approval gate agar agen tidak mengubah data permanen sebelum disetujui.
+
+Folder utama:
+
+- `prisma/`
+- `src/lib/prisma.ts`
+- `src/lib/auth.ts`
+- `src/services/`
+- `src/agents/`
+- `src/jobs/`
+- `src/app/api/`
+
+### Frontend and UX
+
+Urutan pekerjaan:
+
+1. Membuat layout, sidebar, navigasi, dan komponen reusable.
+2. Membuat dashboard dengan data dummy terlebih dahulu.
+3. Membuat halaman bahan, supplier, dan transaksi.
+4. Membuat halaman peringatan stok rendah.
+5. Membuat halaman rekomendasi agen.
+6. Membuat kontrol Setujui, Tolak, dan Edit.
+7. Mengintegrasikan komponen dengan endpoint backend.
+8. Menangani loading, empty state, validasi, dan error state.
+
+Folder utama:
+
+- `src/app/`
+- `src/components/`
+- `src/app/globals.css`
+
+## Shared API Contract
+
+Response sukses:
+
+```json
+{
+  "success": true,
+  "data": {},
+  "message": "Success"
+}
+```
+
+Response gagal:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Input tidak valid"
+  }
+}
+```
+
+Endpoint MVP:
+
+| Method | Endpoint | Kegunaan |
+| --- | --- | --- |
+| GET | `/api/ingredients` | Daftar bahan |
+| POST | `/api/ingredients` | Tambah bahan |
+| GET | `/api/suppliers` | Daftar supplier |
+| GET | `/api/transactions` | Riwayat transaksi |
+| POST | `/api/transactions` | Membuat transaksi baru |
+| GET | `/api/alerts` | Daftar stok rendah |
+| POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi |
+| POST | `/api/agent/approve` | Menyetujui, menolak, atau mengubah rekomendasi |
+
+Nama enum yang disepakati:
+
+- Jenis transaksi: `IN`, `OUT`
+- Status transaksi: `PENDING`, `APPROVED`, `REJECTED`, `COMPLETED`
+- Status approval: `PENDING`, `APPROVED`, `REJECTED`, `EDITED`
+
+## Human-in-the-Loop Flow
+
+Alur MVP yang wajib dijalankan:
+
+1. Pengguna membuka dashboard dan melihat stok rendah.
+2. Agen membaca data bahan, stok minimum, riwayat transaksi, dan supplier.
+3. Agen menghasilkan rekomendasi pembelian sebagai draft.
+4. Frontend menampilkan bahan, jumlah, alasan, dan supplier.
+5. Pengguna memilih **Setujui**, **Edit**, atau **Tolak**.
+6. Agen hanya dapat membuat transaksi permanen setelah approval `APPROVED`.
+7. Perubahan stok, riwayat transaksi, dan pesan hasil ditampilkan ke pengguna.
+
+Agen tidak boleh mengubah stok, membuat pembelian permanen, atau memicu aksi eksternal berisiko tanpa approval manusia.
+
+## Usage Example
+
+Contoh alur API:
+
+```text
+GET /api/alerts
+POST /api/agent/analyze
+POST /api/agent/approve
+POST /api/transactions
+GET /api/transactions
+```
+
+Gunakan data sintetis dari seeder untuk demonstrasi. Jangan gunakan data pribadi atau produksi.
+
+## Available Scripts
 
 ```bash
 npm run dev
+npm run build
+npm run start
+npm run lint
+npm run prisma:validate
+npm run prisma:generate
+npm run prisma:seed
 ```
 
-Open http://localhost:3000.
+## Demo Credentials
+
+Tambahkan akun demo beserta kredensial pada pengumpulan final. Demo credentials tidak boleh berisi kredensial database atau secret pihak ketiga.
+
+## Competition Deliverables
+
+Karya kompetisi harus disiapkan bersama:
+
+- README dan repositori publik.
+- Live deployment aktif.
+- Proposal teknis.
+- Poster berformat 1080x1350 px.
+- Video demonstrasi 90 detik sampai 3 menit.
+- Surat pernyataan orisinalitas.
+- Video cadangan versi aplikasi yang dibekukan.
+- Pitch deck untuk tahap final.
+
+## License & Acknowledgments
+
+Lisensi rilis perlu ditetapkan sebelum publikasi. Sampai lisensi dipilih, proyek ini dianggap sebagai karya tim untuk pengembangan kompetisi dan tidak otomatis dapat digunakan kembali.
+
+Acknowledgments:
+
+- Next.js, React, Tailwind CSS, Prisma, dan ekosistem open-source yang digunakan.
+- Tech League 2026 Software Development — Agentic Era: Human-AI Collaboration in the Digital Economy.
