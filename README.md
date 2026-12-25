@@ -1,6 +1,6 @@
 # MONO_SPACE
 
-MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang membantu pengguna memantau bahan, supplier, transaksi, stok minimum, dan rekomendasi pembelian dari agen AI.
+MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang membantu pengguna memantau bahan, supplier, transaksi, stok minimum, dan rekomendasi pembelian.
 
 ## Key Features
 
@@ -8,7 +8,7 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 - Manajemen bahan, supplier, dan inventori.
 - Peringatan stok rendah.
 - Rekap laporan dan riwayat transaksi.
-- Rekomendasi agen AI berdasarkan data inventori.
+- Rekomendasi restock berbasis aturan dengan persetujuan owner.
 - Human-in-the-Loop approval sebelum transaksi permanen.
 - Data sintetis untuk pengujian dan demo kompetisi.
 
@@ -43,9 +43,13 @@ Variabel yang dibutuhkan:
 ```env
 DATABASE_URL="mysql://root:@localhost:3307/mono_space"
 NODE_ENV="development"
+OWNER_NAME=""
+OWNER_EMAIL=""
+OWNER_PASSWORD=""
 ```
 
 Jangan commit `.env`. Gunakan `.env.example` sebagai format konfigurasi tanpa kredensial nyata.
+Untuk membuat akun owner saat seed, isi ketiga variabel `OWNER_*` di `.env` dengan nama, email, dan password unik minimal 12 karakter. Akun owner hanya dibuat jika email tersebut belum ada; seeder tidak mengubah password akun existing.
 
 ## Getting Started
 
@@ -182,16 +186,43 @@ Endpoint MVP:
 | --- | --- | --- |
 | GET | `/api/ingredients` | Daftar bahan |
 | POST | `/api/ingredients` | Tambah bahan |
+| POST | `/api/auth/login` | Login dan membuat sesi |
+| GET | `/api/auth/me` | Memeriksa sesi aktif |
+| POST | `/api/auth/logout` | Mengakhiri sesi |
+| GET | `/api/menu-items` | Daftar menu beserta resep bahan |
+| POST | `/api/menu-items` | Tambah menu dan resep bahan |
 | GET | `/api/suppliers` | Daftar supplier |
+| GET | `/api/purchases` | Daftar pembelian dan status penerimaan |
+| POST | `/api/purchases` | Membuat draft pembelian |
+| POST | `/api/purchases/{id}/receive` | Menerima draft dan menambah stok |
 | GET | `/api/transactions` | Riwayat transaksi |
 | POST | `/api/transactions` | Membuat transaksi baru |
 | GET | `/api/alerts` | Daftar stok rendah |
-| POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi |
-| POST | `/api/agent/approve` | Menyetujui, menolak, atau mengubah rekomendasi |
+| POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi pending |
+| POST | `/api/agent/approve` | Mengedit, menyetujui, atau menolak rekomendasi |
+
+Semua endpoint data memerlukan sesi login; hanya endpoint login, pemeriksaan sesi, dan logout yang publik. Cookie sesi bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat production. Pendaftaran publik tidak tersedia. Login memerlukan akun owner yang disiapkan lewat `.env` dan `npm run prisma:seed`.
+
+Request `POST /api/auth/login` menggunakan JSON:
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "password-yang-diatur-di-env"
+}
+```
+
+Login mengembalikan cookie sesi selama tujuh hari. Browser mengirim cookie itu otomatis untuk API berikutnya; gunakan `GET /api/auth/me` untuk memastikan sesi aktif dan `POST /api/auth/logout` untuk mengakhirinya.
 
 `GET /api/alerts` menghitung peringatan dari stok bahan aktif: stok `0` atau kurang berstatus `OUT_OF_STOCK`; stok positif yang sama dengan atau di bawah batas minimum berstatus `LOW_STOCK`. Jika baris inventory belum ada, stok dihitung `0`. Endpoint ini tidak menyimpan alert ke tabel `stock_alerts`.
 
 `GET /api/transactions` mengembalikan riwayat transaksi terbaru beserta item menu, kuantitas, harga satuan, dan subtotal item.
+
+`POST /api/menu-items` membuat menu beserta resepnya secara atomik. Setiap resep harus berisi minimal satu bahan aktif; `ingredientId` dapat dikirim sebagai string dan `quantity` harus positif dengan maksimal tiga angka desimal. Jalankan `npm run prisma:seed` untuk menambahkan menu demo `DEMO-COFFEE-LATTE` beserta resepnya.
+
+`POST /api/purchases` menyimpan pembelian berstatus `DRAFT` dan tidak mengubah stok. Setelah barang benar-benar diterima, panggil `POST /api/purchases/{id}/receive`; status, inventory, dan pergerakan stok `PURCHASE_IN` diperbarui dalam satu transaksi database. Penerimaan hanya dapat dilakukan sekali untuk setiap draft.
+
+`POST /api/agent/analyze` saat ini menggunakan aturan deterministik: bahan aktif di bawah stok minimum direkomendasikan sebanyak selisih untuk kembali ke batas minimum. Bahan tanpa supplier aktif, tanpa harga beli, atau yang sudah ada dalam pembelian terbuka dilewati. Agent menyimpan rekomendasi sebagai pembelian `PENDING_APPROVAL`; belum ada stok yang berubah. Endpoint `POST /api/agent/approve` hanya dapat dipakai owner: `EDIT` memperbarui jumlah dan tetap menunggu, `APPROVE` mengubah status menjadi `DRAFT`, dan `REJECT` membatalkan rekomendasi. Stok baru bertambah setelah pembelian berstatus `DRAFT` diterima. Analisis ini belum memakai model LLM dan belum memenuhi persyaratan AI agent kompetisi dengan sendirinya.
 
 Request `POST /api/transactions` menggunakan JSON:
 

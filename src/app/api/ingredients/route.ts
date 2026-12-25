@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { requireAuthenticatedUser } from "@/lib/auth";
 import {
   createIngredient,
   IngredientServiceError,
@@ -164,6 +165,9 @@ function errorResponse(status: number, code: string, message: string) {
 }
 
 export async function GET() {
+  const auth = await requireAuthenticatedUser();
+  if ("response" in auth) return auth.response;
+
   try {
     const data = await listIngredients();
 
@@ -189,6 +193,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAuthenticatedUser(request);
+  if ("response" in auth) return auth.response;
+
   let body: unknown;
 
   try {

@@ -3,6 +3,7 @@ import {
   listSuppliers,
   type CreateSupplierInput,
 } from "@/services/supplier.service";
+import { requireAuthenticatedUser } from "@/lib/auth";
 
 type ParseResult<T> = { value: T } | { error: string };
 
@@ -120,6 +121,9 @@ function errorResponse(status: number, code: string, message: string) {
 }
 
 export async function GET() {
+  const auth = await requireAuthenticatedUser();
+  if ("response" in auth) return auth.response;
+
   try {
     const data = await listSuppliers();
 
@@ -145,6 +149,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAuthenticatedUser(request);
+  if ("response" in auth) return auth.response;
+
   let body: unknown;
 
   try {

@@ -1,0 +1,462 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+
+export type CreatePurchaseInput = {
+  supplierId: bigint;
+  invoiceNumber: string | null;
+  notes: string | null;
+  items: {
+    ingredientId: bigint;
+    quantity: number;
+    unitPrice: number;
+  }[];
+};
+
+export class PurchaseServiceError extends Error {
+  constructor(
+    readonly code:
+      | "SUPPLIER_NOT_FOUND"
+      | "INGREDIENT_NOT_FOUND"
+      | "INGREDIENT_INACTIVE"
+      | "PURCHASE_NOT_FOUND"
+      | "PURCHASE_NOT_DRAFT"
+      | "RECOMMENDATION_NOT_FOUND"
+      | "RECOMMENDATION_NOT_PENDING"
+      | "RECOMMENDATION_ITEMS_MISMATCH",
+    message: string,
+  ) {
+    super(message);
+    this.name = "PurchaseServiceError";
+  }
+}
+
+const purchaseSelect = {
+  id: true,
+  invoice_number: true,
+  purchase_date: true,
+  status: true,
+  subtotal: true,
+  notes: true,
+  reviewed_at: true,
+  suppliers: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+  purchase_items: {
+    select: {
+      id: true,
+      quantity: true,
+      unit_price: true,
+      line_total: true,
+      ingredients: {
+        select: {
+          id: true,
+          sku: true,
+          name: true,
+          unit: true,
+        },
+      },
+    },
+  },
+  reviewed_user: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+} satisfies Prisma.purchasesSelect;
+
+type PurchaseRecord = Prisma.purchasesGetPayload<{
+  select: typeof purchaseSelect;
+}>;
+
+const maxMoney = new Prisma.Decimal("999999999999.99");
+
+function serializePurchase(purchase: PurchaseRecord) {
+  return {
+    id: purchase.id.toString(),
+    invoiceNumber: purchase.invoice_number,
+    purchaseDate: purchase.purchase_date.toISOString(),
+    status: purchase.status,
+    subtotal: purchase.subtotal.toString(),
+    notes: purchase.notes,
+    reviewedAt: purchase.reviewed_at?.toISOString() ?? null,
+    reviewedBy: purchase.reviewed_user
+      ? {
+          id: purchase.reviewed_user.id.toString(),
+          name: purchase.reviewed_user.name,
+        }
+      : null,
+    supplier: {
+      id: purchase.suppliers.id.toString(),
+      name: purchase.suppliers.name,
+    },
+    items: purchase.purchase_items.map((item) => ({
+      id: item.id.toString(),
+      ingredient: {
+        id: item.ingredients.id.toString(),
+        sku: item.ingredients.sku,
+        name: item.ingredients.name,
+        unit: item.ingredients.unit,
+      },
+      quantity: item.quantity.toString(),
+      unitPrice: item.unit_price.toString(),
+      lineTotal: item.line_total.toString(),
+    })),
+  };
+}
+
+export async function listPurchases() {
+  const purchases = await prisma.purchases.findMany({
+    orderBy: [{ purchase_date: "desc" }, { id: "desc" }],
+    select: purchaseSelect,
+  });
+
+  return purchases.map(serializePurchase);
+}
+
+export async function createPurchase(input: CreatePurchaseInput) {
+  const lines = input.items.map((item) => {
+    const quantity = new Prisma.Decimal(item.quantity);
+    const unitPrice = new Prisma.Decimal(item.unitPrice);
+    const lineTotal = quantity.mul(unitPrice).toDecimalPlaces(2);
+
+    return {
+      ...item,
+      quantity,
+      unitPrice,
+      lineTotal,
+    };
+  });
+  const subtotal = lines.reduce(
+    (total, item) => total.plus(item.lineTotal),
+    new Prisma.Decimal(0),
+  );
+
+  if (
+    lines.some((item) => item.lineTotal.greaterThan(maxMoney)) ||
+    subtotal.greaterThan(maxMoney)
+  ) {
+    throw new RangeError("Total pembelian melebihi batas yang didukung");
+  }
+
+  return prisma.$transaction(async (database) => {
+    const supplier = await database.suppliers.findUnique({
+      where: { id: input.supplierId },
+      select: { id: true, is_active: true },
+    });
+
+    if (!supplier || !supplier.is_active) {
+      throw new PurchaseServiceError(
+        "SUPPLIER_NOT_FOUND",
+        "Supplier tidak ditemukan atau tidak aktif",
+      );
+    }
+
+    const ingredientIds = [...new Set(lines.map((item) => item.ingredientId))];
+    const ingredients = await database.ingredients.findMany({
+      where: { id: { in: ingredientIds } },
+      select: { id: true, name: true, is_active: true },
+    });
+    const ingredientsById = new Map(
+      ingredients.map((ingredient) => [ingredient.id, ingredient]),
+    );
+
+    for (const ingredientId of ingredientIds) {
+      const ingredient = ingredientsById.get(ingredientId);
+
+      if (!ingredient) {
+        throw new PurchaseServiceError(
+          "INGREDIENT_NOT_FOUND",
+          `Bahan dengan ID ${ingredientId.toString()} tidak ditemukan`,
+        );
+      }
+
+      if (!ingredient.is_active) {
+        throw new PurchaseServiceError(
+          "INGREDIENT_INACTIVE",
+          `Bahan "${ingredient.name}" tidak aktif`,
+        );
+      }
+    }
+
+    const purchase = await database.purchases.create({
+      data: {
+        supplier_id: input.supplierId,
+        invoice_number: input.invoiceNumber,
+        status: "DRAFT",
+        subtotal,
+        notes: input.notes,
+        purchase_items: {
+          create: lines.map((item) => ({
+            ingredient_id: item.ingredientId,
+            quantity: item.quantity,
+            unit_price: item.unitPrice,
+            line_total: item.lineTotal,
+          })),
+        },
+      },
+      select: { id: true },
+    });
+
+    const createdPurchase = await database.purchases.findUnique({
+      where: { id: purchase.id },
+      select: purchaseSelect,
+    });
+
+    if (!createdPurchase) {
+      throw new Error("Created purchase could not be loaded");
+    }
+
+    return serializePurchase(createdPurchase);
+  });
+}
+
+export async function receivePurchase(purchaseId: bigint) {
+  return prisma.$transaction(async (database) => {
+    const purchase = await database.purchases.findUnique({
+      where: { id: purchaseId },
+      select: {
+        status: true,
+        purchase_items: {
+          select: {
+            ingredient_id: true,
+            quantity: true,
+          },
+        },
+      },
+    });
+
+    if (!purchase) {
+      throw new PurchaseServiceError(
+        "PURCHASE_NOT_FOUND",
+        "Pembelian tidak ditemukan",
+      );
+    }
+
+    if (purchase.status !== "DRAFT") {
+      throw new PurchaseServiceError(
+        "PURCHASE_NOT_DRAFT",
+        "Hanya pembelian berstatus DRAFT yang dapat diterima",
+      );
+    }
+
+    const received = await database.purchases.updateMany({
+      where: {
+        id: purchaseId,
+        status: "DRAFT",
+      },
+      data: { status: "RECEIVED" },
+    });
+
+    if (received.count !== 1) {
+      throw new PurchaseServiceError(
+        "PURCHASE_NOT_DRAFT",
+        "Pembelian sudah diproses oleh permintaan lain",
+      );
+    }
+
+    const quantitiesByIngredient = new Map<bigint, Prisma.Decimal>();
+    for (const item of purchase.purchase_items) {
+      const current =
+        quantitiesByIngredient.get(item.ingredient_id) ??
+        new Prisma.Decimal(0);
+      quantitiesByIngredient.set(
+        item.ingredient_id,
+        current.plus(item.quantity),
+      );
+    }
+
+    const sortedQuantities = [...quantitiesByIngredient.entries()].sort(
+      ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
+    );
+    const receivedAt = new Date();
+
+    for (const [ingredientId, quantity] of sortedQuantities) {
+      await database.inventory.upsert({
+        where: { ingredient_id: ingredientId },
+        create: {
+          ingredient_id: ingredientId,
+          quantity,
+          updated_at: receivedAt,
+        },
+        update: {
+          quantity: { increment: quantity },
+          updated_at: receivedAt,
+        },
+      });
+    }
+
+    await database.stock_movements.createMany({
+      data: sortedQuantities.map(([ingredientId, quantity]) => ({
+        ingredient_id: ingredientId,
+        movement_type: "PURCHASE_IN",
+        quantity,
+        reference_type: "PURCHASE",
+        reference_id: purchaseId,
+        notes: "Stok bertambah dari penerimaan pembelian",
+      })),
+    });
+
+    const receivedPurchase = await database.purchases.findUnique({
+      where: { id: purchaseId },
+      select: purchaseSelect,
+    });
+
+    if (!receivedPurchase) {
+      throw new Error("Received purchase could not be loaded");
+    }
+
+    return serializePurchase(receivedPurchase);
+  });
+}
+
+export type AgentPurchaseDecision =
+  | { action: "APPROVE" | "REJECT"; items?: never }
+  | {
+      action: "EDIT";
+      items: {
+        purchaseItemId: bigint;
+        quantity: number;
+      }[];
+    };
+
+export async function reviewAgentPurchase(
+  purchaseId: bigint,
+  reviewerId: bigint,
+  decision: AgentPurchaseDecision,
+) {
+  return prisma.$transaction(async (database) => {
+    const pendingPurchase = await database.purchases.findUnique({
+      where: { id: purchaseId },
+      select: {
+        status: true,
+        purchase_items: {
+          select: {
+            id: true,
+            quantity: true,
+            unit_price: true,
+          },
+        },
+      },
+    });
+
+    if (!pendingPurchase) {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_NOT_FOUND",
+        "Rekomendasi pembelian tidak ditemukan",
+      );
+    }
+
+    if (pendingPurchase.status !== "PENDING_APPROVAL") {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_NOT_PENDING",
+        "Rekomendasi ini tidak lagi menunggu persetujuan",
+      );
+    }
+
+    const reviewedAt = new Date();
+
+    if (decision.action === "EDIT") {
+      const currentItems = new Map(
+        pendingPurchase.purchase_items.map((item) => [item.id, item]),
+      );
+
+      if (
+        decision.items.length !== currentItems.size ||
+        decision.items.some((item) => !currentItems.has(item.purchaseItemId))
+      ) {
+        throw new PurchaseServiceError(
+          "RECOMMENDATION_ITEMS_MISMATCH",
+          "Edit harus menyertakan seluruh item rekomendasi yang ada",
+        );
+      }
+
+      const reserved = await database.purchases.updateMany({
+        where: {
+          id: purchaseId,
+          status: "PENDING_APPROVAL",
+        },
+        data: { updated_at: reviewedAt },
+      });
+
+      if (reserved.count !== 1) {
+        throw new PurchaseServiceError(
+          "RECOMMENDATION_NOT_PENDING",
+          "Rekomendasi sudah diproses oleh permintaan lain",
+        );
+      }
+
+      let subtotal = new Prisma.Decimal(0);
+
+      for (const item of decision.items) {
+        const currentItem = currentItems.get(item.purchaseItemId);
+        if (!currentItem) {
+          throw new PurchaseServiceError(
+            "RECOMMENDATION_ITEMS_MISMATCH",
+            "Item rekomendasi tidak valid",
+          );
+        }
+
+        const quantity = new Prisma.Decimal(item.quantity);
+        const lineTotal = currentItem.unit_price
+          .mul(quantity)
+          .toDecimalPlaces(2);
+        subtotal = subtotal.plus(lineTotal);
+
+        await database.purchase_items.update({
+          where: { id: currentItem.id },
+          data: {
+            quantity,
+            line_total: lineTotal,
+          },
+        });
+      }
+
+      if (subtotal.greaterThan(maxMoney)) {
+        throw new RangeError("Total rekomendasi melebihi batas yang didukung");
+      }
+
+      await database.purchases.update({
+        where: { id: purchaseId },
+        data: {
+          subtotal,
+          updated_at: reviewedAt,
+        },
+      });
+    } else {
+      const updated = await database.purchases.updateMany({
+        where: {
+          id: purchaseId,
+          status: "PENDING_APPROVAL",
+        },
+        data: {
+          status: decision.action === "APPROVE" ? "DRAFT" : "CANCELLED",
+          reviewed_by: reviewerId,
+          reviewed_at: reviewedAt,
+          updated_at: reviewedAt,
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new PurchaseServiceError(
+          "RECOMMENDATION_NOT_PENDING",
+          "Rekomendasi sudah diproses oleh permintaan lain",
+        );
+      }
+    }
+
+    const reviewedPurchase = await database.purchases.findUnique({
+      where: { id: purchaseId },
+      select: purchaseSelect,
+    });
+
+    if (!reviewedPurchase) {
+      throw new Error("Reviewed recommendation could not be loaded");
+    }
+
+    return serializePurchase(reviewedPurchase);
+  });
+}

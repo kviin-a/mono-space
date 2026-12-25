@@ -1,3 +1,4 @@
+import { requireAuthenticatedUser } from "@/lib/auth";
 import {
   createTransaction,
   listTransactions,
@@ -166,6 +167,9 @@ function transactionServiceErrorResponse(error: TransactionServiceError) {
 }
 
 export async function GET() {
+  const auth = await requireAuthenticatedUser();
+  if ("response" in auth) return auth.response;
+
   try {
     const data = await listTransactions();
 
@@ -186,6 +190,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAuthenticatedUser(request);
+  if ("response" in auth) return auth.response;
+
   let body: unknown;
 
   try {

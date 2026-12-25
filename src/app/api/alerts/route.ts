@@ -1,6 +1,10 @@
 import { listStockAlerts } from "@/services/alert.service";
+import { requireAuthenticatedUser } from "@/lib/auth";
 
 export async function GET() {
+  const auth = await requireAuthenticatedUser();
+  if ("response" in auth) return auth.response;
+
   try {
     const data = await listStockAlerts();
 
