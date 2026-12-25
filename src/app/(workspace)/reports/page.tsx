@@ -14,9 +14,9 @@ export default function ReportsPage() {
   const tabs = ["Inventory valuation", "Consumption", "Purchases", "Sales", "Stock movement", "Monthly trends"];
   return (
     <main className="space-y-lg px-md py-lg sm:px-xl">
-      <div className="flex flex-wrap items-center justify-between gap-md">
-        <label className="flex items-center gap-sm text-body-sm text-text-muted">Date range<select className="field-control w-[195px] font-mono text-mono-sm"><option>1 Dec - 24 Dec 2026</option><option>Last 7 days (18-24 Dec)</option><option>Q4 2026</option></select></label>
-        <div className="flex gap-sm"><button className="rounded-control border border-rule bg-white px-md py-sm text-label-md">Export CSV</button><button className="rounded-control border border-rule bg-white px-md py-sm text-label-md">Export PDF</button></div>
+      <div className="grid gap-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <label className="grid max-w-sm gap-xs text-body-sm text-text-muted">Date range<select className="field-control font-mono text-mono-sm"><option>1 Dec - 24 Dec 2026</option><option>Last 7 days (18-24 Dec)</option><option>Q4 2026</option></select></label>
+        <div className="flex flex-wrap gap-sm"><button className="rounded-control border border-rule bg-white px-md py-sm text-label-md">Export CSV</button><button className="rounded-control border border-rule bg-white px-md py-sm text-label-md">Export PDF</button></div>
       </div>
       <nav className="flex flex-wrap gap-xs border-b border-rule pb-md">{tabs.map((tab, index) => <button key={tab} className={`rounded-control border border-rule px-sm py-xs text-body-sm ${index === 0 ? "bg-beige" : "bg-white"}`}>{tab}</button>)}</nav>
       <section className="space-y-md">

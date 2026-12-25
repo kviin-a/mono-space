@@ -22,10 +22,10 @@ import {
 const categories = ["All", "Coffee", "Non-coffee", "Tea", "Pastry", "Light meals"];
 
 export function ShopHomeScreen() {
-  const { searchQuery } = useShopStore();
+  const { products, searchQuery } = useShopStore();
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const popular = shopProducts.filter((product) => {
+  const popular = products.filter((product) => {
     const matchesCategory =
       activeCategory === null || product.category === activeCategory;
     const matchesSearch =
@@ -142,11 +142,11 @@ export function ShopHomeScreen() {
 }
 
 export function ShopMenuScreen({ initialCategory }: { initialCategory?: string }) {
-  const { cart, searchQuery } = useShopStore();
+  const { cart, products, searchQuery } = useShopStore();
   const [category, setCategory] = useState(() =>
     categories.includes(initialCategory ?? "") ? initialCategory ?? "All" : "All",
   );
-  const filtered = shopProducts.filter((product) => {
+  const filtered = products.filter((product) => {
     const matchesCategory = category === "All" || product.category === category;
     const matchesSearch = `${product.name} ${product.description}`
       .toLowerCase()
@@ -155,7 +155,7 @@ export function ShopMenuScreen({ initialCategory }: { initialCategory?: string }
   });
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
   const cartTotal = cart.reduce((total, line) => {
-    const product = shopProducts.find((item) => item.slug === line.slug);
+    const product = products.find((item) => item.slug === line.slug);
     return total + (line.unitPrice ?? product?.price ?? 0) * line.quantity;
   }, 0);
 
@@ -174,7 +174,7 @@ export function ShopMenuScreen({ initialCategory }: { initialCategory?: string }
       <aside className="hidden h-fit rounded-panel border border-rule bg-white p-lg xl:block">
         <div className="flex items-baseline justify-between border-b border-rule pb-sm"><h2 className="font-title text-section-title">Your order</h2><span className="font-mono text-mono-sm text-text-muted">{cartCount} items</span></div>
         {cart.length ? <div className="divide-y divide-rule">{cart.map((line) => {
-          const product = shopProducts.find((item) => item.slug === line.slug);
+          const product = products.find((item) => item.slug === line.slug);
           if (!product) return null;
           const unitPrice = line.unitPrice ?? product.price;
           return <div key={`${line.slug}-${line.options ?? ""}`} className="flex justify-between gap-sm py-sm text-body-sm"><span>{product.name}<span className="block font-mono text-mono-sm text-text-muted">{line.quantity} × {formatRupiah(unitPrice)}</span></span><span className="font-mono text-mono-sm">{formatRupiah(unitPrice * line.quantity)}</span></div>;
@@ -188,10 +188,10 @@ export function ShopMenuScreen({ initialCategory }: { initialCategory?: string }
 }
 
 export function ShopProductScreen({ slug }: { slug: string }) {
-  const product = shopProducts.find((item) => item.slug === slug);
   const router = useRouter();
-  const { addToCart, animateCartAdd, favorites, toggleFavorite } =
+  const { addToCart, animateCartAdd, favorites, isReady, products, toggleFavorite } =
     useShopStore();
+  const product = products.find((item) => item.slug === slug);
   const [size, setSize] = useState("Regular");
   const [temperature, setTemperature] = useState("Iced");
   const [sugar, setSugar] = useState("Normal sugar");
@@ -200,6 +200,9 @@ export function ShopProductScreen({ slug }: { slug: string }) {
   const [quantity, setQuantity] = useState(1);
 
   if (!product) {
+    if (!isReady) {
+      return <main className="px-md py-2xl"><p className="text-body-md text-text-muted">Loading menu item...</p></main>;
+    }
     return <main className="px-md py-2xl"><EmptyState title="Menu item not found" detail="This item may no longer be on the menu." href="/shop/menu" action="Browse menu" /></main>;
   }
 
@@ -260,13 +263,13 @@ export function ShopProductScreen({ slug }: { slug: string }) {
 }
 
 export function ShopCartScreen() {
-  const { cart, setCartQuantity } = useShopStore();
+  const { cart, products, setCartQuantity } = useShopStore();
   const [orderType, setOrderType] = useState("Pick up");
   const [payment, setPayment] = useState("QRIS");
   const [phone, setPhone] = useState("");
   const [notice, setNotice] = useState("");
   const lines = cart.flatMap((line) => {
-    const product = shopProducts.find((item) => item.slug === line.slug);
+    const product = products.find((item) => item.slug === line.slug);
     return product ? [{ ...line, product, unitPrice: line.unitPrice ?? product.price }] : [];
   });
   const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
@@ -336,8 +339,8 @@ export function ShopOrderStatusScreen({ orderId }: { orderId: string }) {
 }
 
 export function ShopOrdersScreen() {
-  const { favorites, isReady } = useShopStore();
-  const saved = shopProducts.filter((product) => favorites.includes(product.slug));
+  const { favorites, isReady, products } = useShopStore();
+  const saved = products.filter((product) => favorites.includes(product.slug));
   return (
     <main className="space-y-xl px-md py-lg sm:px-lg">
       <div className="flex flex-wrap items-end justify-between gap-md"><div><h1 className="font-title text-page-title">My Orders &amp; Favorites</h1><p className="mt-xs text-body-md text-text-muted">Track your active order, reorder past drinks, or manage saved items.</p></div><span className="rounded-control border border-rule bg-white px-md py-sm text-body-sm">Sample order data</span></div>

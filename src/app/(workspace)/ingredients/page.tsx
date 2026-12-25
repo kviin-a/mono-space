@@ -5,9 +5,13 @@ import { ingredients } from "@/lib/demo-data";
 export default function IngredientsPage() {
   return (
     <main className="space-y-lg px-md py-lg sm:px-xl">
-      <div className="flex flex-wrap items-center justify-between gap-md">
+      <div className="space-y-sm">
         <p className="text-body-md text-text-muted">Master catalog of <strong className="text-text">8</strong> active ingredients, minimum thresholds, and default supplier pricing.</p>
-        <div className="flex gap-sm"><select className="field-control w-[150px]"><option>All categories</option><option>Dairy</option></select><PrimaryButton><Icon name="add" className="size-4" />Add ingredient</PrimaryButton></div>
+        <div className="grid gap-sm sm:grid-cols-[minmax(0,1fr)_180px_auto]">
+          <input className="field-control" aria-label="Search ingredients" placeholder="⌕  Search ingredients..." />
+          <select className="field-control" aria-label="Category"><option>All categories</option><option>Dairy</option></select>
+          <PrimaryButton><Icon name="add" className="size-4" />Add ingredient</PrimaryButton>
+        </div>
       </div>
       <div className="ledger-scroll">
         <table className="ledger-table min-w-[900px] text-body-sm">

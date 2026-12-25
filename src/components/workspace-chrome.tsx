@@ -18,6 +18,7 @@ const navigation: Array<{
 }> = [
   { label: "Overview", href: "/", icon: "dashboard" },
   { label: "Inventory", href: "/inventory", icon: "inventory_2" },
+  { label: "Menu", href: "/menu", icon: "coffee" },
   { label: "Ingredients", href: "/ingredients", icon: "coffee" },
   { label: "Purchases", href: "/purchases", icon: "receipt_long" },
   { label: "Transactions", href: "/transactions", icon: "point_of_sale" },
@@ -31,6 +32,7 @@ const navigation: Array<{
 const pageTitles: Record<string, string> = {
   "/": "Overview",
   "/inventory": "Inventory",
+  "/menu": "Menu",
   "/ingredients": "Ingredients",
   "/alerts": "Stock Alerts",
   "/assistant": "AI Assistant",
@@ -43,6 +45,7 @@ const pageTitles: Record<string, string> = {
 
 const searchPlaceholders: Array<[string, string]> = [
   ["/inventory/adjustments/", "Search ingredients..."],
+  ["/menu", "Search menu items..."],
   ["/ingredients/", "Search ingredients..."],
   ["/assistant/runs/", "Search runs or tools..."],
   ["/assistant/activity", "Search requests or tools..."],
@@ -62,6 +65,7 @@ const searchPlaceholders: Array<[string, string]> = [
 function activeHref(pathname: string) {
   if (pathname === "/") return "/";
   if (pathname.startsWith("/inventory")) return "/inventory";
+  if (pathname.startsWith("/menu")) return "/menu";
   if (pathname.startsWith("/ingredients")) return "/ingredients";
   if (pathname.startsWith("/assistant")) return "/assistant";
   if (pathname.startsWith("/purchases")) return "/purchases";

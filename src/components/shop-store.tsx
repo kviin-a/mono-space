@@ -11,6 +11,11 @@ import {
   type ReactNode,
 } from "react";
 import Image from "next/image";
+import {
+  localMenuCatalogStorageKey,
+  readLocalMenuCatalog,
+} from "@/lib/local-menu-catalog";
+import { shopProducts, type ShopProduct } from "@/lib/shop-data";
 
 type CartLine = {
   slug: string;
@@ -28,6 +33,7 @@ type CartAnimation = {
 type ShopStoreValue = {
   cart: CartLine[];
   favorites: string[];
+  products: ShopProduct[];
   isReady: boolean;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
@@ -51,6 +57,7 @@ const ShopStore = createContext<ShopStoreValue | null>(null);
 export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [customProducts, setCustomProducts] = useState<ShopProduct[]>([]);
   const [isReady, setIsReady] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [cartAnimation, setCartAnimation] = useState<CartAnimation | null>(null);
@@ -62,15 +69,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const savedFavorites = window.localStorage.getItem(
         "mono-space-shop-favorites",
       );
+      const savedProducts = readLocalMenuCatalog();
       // Restoring browser-only state after hydration avoids server/client markup mismatches.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (savedCart) setCart(JSON.parse(savedCart) as CartLine[]);
       if (savedFavorites) setFavorites(JSON.parse(savedFavorites) as string[]);
+      setCustomProducts(savedProducts);
     } catch (error) {
       console.error("Could not restore customer shopping data:", error);
     } finally {
       setIsReady(true);
     }
+  }, []);
+
+  useEffect(() => {
+    function handleStorage(event: StorageEvent) {
+      if (event.key !== localMenuCatalogStorageKey) return;
+      try {
+        setCustomProducts(readLocalMenuCatalog());
+      } catch (error) {
+        console.error("Could not refresh customer menu catalog:", error);
+      }
+    }
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
   useEffect(() => {
@@ -158,6 +181,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     () => ({
       cart,
       favorites,
+      products: [...shopProducts, ...customProducts],
       isReady,
       searchQuery,
       setSearchQuery,
@@ -170,6 +194,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       cart,
       favorites,
+      customProducts,
       isReady,
       searchQuery,
       animateCartAdd,

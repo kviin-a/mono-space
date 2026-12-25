@@ -21,7 +21,13 @@ export default function PurchasesPage() {
       </section>
       <section className="space-y-md border-t border-rule pt-lg">
         <SectionTitle title="Purchase orders" />
-        <div className="flex flex-wrap gap-xs">{["All 5", "Draft 1", "Approved 1", "Received 3"].map((item, index) => <button key={item} className={`rounded-control border border-rule px-sm py-xs text-body-sm ${index === 0 ? "bg-beige" : "bg-white"}`}>{item}</button>)}</div>
+        <div className="space-y-sm">
+          <div className="grid gap-sm sm:grid-cols-[minmax(0,1fr)_220px]">
+            <input className="field-control" aria-label="Search purchase orders" placeholder="⌕  Search purchase orders..." />
+            <select className="field-control" aria-label="Supplier"><option>All suppliers</option><option>Dairy Segar Bandung</option><option>Kopi Nusantara Roastery</option></select>
+          </div>
+          <div className="flex flex-wrap gap-xs">{["All 5", "Draft 1", "Approved 1", "Received 3"].map((item, index) => <button key={item} aria-pressed={index === 0} className={`rounded-control border border-rule px-sm py-xs text-body-sm ${index === 0 ? "bg-beige" : "bg-white"}`}>{item}</button>)}</div>
+        </div>
         <div className="ledger-scroll">
           <table className="ledger-table min-w-[780px] text-body-sm"><thead><tr><th>PO number</th><th>Created</th><th>Suppliers</th><th className="text-right">Items</th><th className="text-right">Total</th><th>Status</th><th className="text-right">Actions</th></tr></thead><tbody>{purchaseOrders.map((row) => <tr key={row[0]}><td className="font-mono text-mono-sm">{row[0]}</td><td className="font-mono text-mono-sm text-text-muted">{row[1]}</td><td>{row[2]}</td><td className="text-right">{row[3]}</td><td className="text-right font-mono text-mono-sm">{row[4]}</td><td><StatusBadge tone={tone[row[5] as keyof typeof tone]}>{row[5]}</StatusBadge></td><td className="text-right"><Link href="/purchases/PO-DRAFT-084/approval" className="text-olive-strong">{row[5] === "Draft" ? "Editing above" : row[5] === "Approved" ? "Mark received" : "View"}</Link></td></tr>)}</tbody></table>
         </div>

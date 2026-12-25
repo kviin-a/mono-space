@@ -18,10 +18,16 @@ export default function AssistantActivityPage() {
         <Link className="rounded-control border border-rule bg-white px-md py-sm" href="/assistant">Ask Assistant</Link>
         <Link className="rounded-control border border-rule bg-white px-md py-sm" href="/assistant/runs/RUN-2026-1224-01">Run View</Link>
         <span className="rounded-control bg-beige px-md py-sm">Activity Log</span>
-        <div className="ml-auto flex flex-wrap gap-xs">
-          {["All (7)", "Owner (4)", "Customer (3)", "All decisions"].map((filter, index) => <button key={filter} className={`rounded-control border border-rule px-sm py-sm ${index === 0 ? "bg-beige" : "bg-white"}`}>{filter}</button>)}
-        </div>
       </nav>
+      <div className="space-y-sm">
+        <div className="grid gap-sm lg:grid-cols-[minmax(0,1fr)_220px]">
+          <input className="field-control" aria-label="Search activity" placeholder="⌕  Search activity..." />
+          <select className="field-control" aria-label="Decision"><option value="">All decisions</option><option>Waiting</option><option>Approved</option><option>Edited</option><option>Rejected</option></select>
+        </div>
+        <div className="flex flex-wrap gap-xs">
+          {["All (7)", "Owner (4)", "Customer (3)"].map((filter, index) => <button key={filter} aria-pressed={index === 0} className={`rounded-control border border-rule px-sm py-xs text-body-sm ${index === 0 ? "bg-beige" : "bg-white"}`}>{filter}</button>)}
+        </div>
+      </div>
       <div className="ledger-scroll">
         <table className="ledger-table min-w-[1050px] text-body-sm">
           <thead><tr><th>Time</th><th>Agent</th><th>Request</th><th>Tools used</th><th>Result</th><th>Human decision</th></tr></thead>

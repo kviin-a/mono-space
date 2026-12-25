@@ -10,8 +10,10 @@ export default function TransactionsPage() {
         <span>Total <strong className="font-mono">Rp3.182.000</strong></span><span className="text-rule">/</span>
         <span>Average <strong className="font-mono">Rp37.000</strong></span><span className="ml-auto font-mono text-mono-sm text-text-muted">POS synced 07:50</span>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-md">
-        <div className="flex gap-sm"><select className="field-control w-[168px]"><option>All dates (23-24 Dec)</option><option>Today (24 Dec 2026)</option><option>Yesterday (23 Dec 2026)</option></select><select className="field-control w-[170px]"><option>All payment methods</option><option>QRIS</option><option>Cash</option><option>Debit Card</option></select></div>
+      <div className="grid gap-sm lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
+        <input className="field-control" aria-label="Search transactions" placeholder="⌕  Search transactions..." />
+        <select className="field-control" aria-label="Date range"><option>All dates (23-24 Dec)</option><option>Today (24 Dec 2026)</option><option>Yesterday (23 Dec 2026)</option></select>
+        <select className="field-control" aria-label="Payment method"><option>All payment methods</option><option>QRIS</option><option>Cash</option><option>Debit Card</option></select>
         <PrimaryButton><Icon name="add" className="size-4" />Add transaction</PrimaryButton>
       </div>
       <div className="ledger-scroll">

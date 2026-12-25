@@ -36,9 +36,24 @@ const translations: Record<AdminLocale, Record<string, string>> = {
     "Search suppliers...": "Cari pemasok...",
     "Search supplier or contact...": "Cari pemasok atau kontak...",
     "Search transactions...": "Cari transaksi...",
+    "Search activity...": "Cari aktivitas...",
+    "Search purchase orders...": "Cari pesanan pembelian...",
+    "Search activity": "Cari aktivitas",
+    "Search purchase orders": "Cari pesanan pembelian",
+    "Search ingredients": "Cari bahan",
+    "Search transactions": "Cari transaksi",
+    "⌕  Search menu...": "⌕  Cari menu...",
+    "⌕  Search ingredients...": "⌕  Cari bahan...",
+    "⌕  Search transactions...": "⌕  Cari transaksi...",
+    "⌕  Search suppliers...": "⌕  Cari pemasok...",
+    "⌕  Search purchase orders...": "⌕  Cari pesanan pembelian...",
+    "⌕  Search activity...": "⌕  Cari aktivitas...",
     "Search ID or item...": "Cari ID atau item...",
     "Search settings...": "Cari pengaturan...",
     "Search alerts...": "Cari peringatan...",
+    "Search menu...": "Cari menu...",
+    "Search menu": "Cari menu",
+    "Search menu items...": "Cari item menu...",
     Notifications: "Notifikasi",
     "Good morning, Raka. Two ingredients are below two days of cover before service today.":
       "Selamat pagi, Raka. Dua bahan memiliki persediaan kurang dari dua hari sebelum operasional hari ini.",
@@ -121,6 +136,8 @@ const translations: Record<AdminLocale, Record<string, string>> = {
     "Today (24 Dec 2026)": "Hari ini (24 Des 2026)",
     "Yesterday (23 Dec 2026)": "Kemarin (23 Des 2026)",
     "All payment methods": "Semua metode pembayaran",
+    "All suppliers": "Semua pemasok",
+    Decision: "Keputusan",
     "Debit Card": "Kartu debit",
     "Items sold": "Item terjual",
     "Payment method": "Metode pembayaran",
@@ -196,7 +213,73 @@ const translations: Record<AdminLocale, Record<string, string>> = {
     "Connected (last sync 07:50)": "Terhubung (sinkronisasi terakhir 07.50)",
     Language: "Bahasa",
     "Cafe Owner": "Pemilik Kafe",
-    "Search menu...": "Cari menu...",
+    Menu: "Menu",
+    "Add menu item": "Tambah menu",
+    "Menu and images are saved in this browser only, and are not synced to the database or other customer browsers.":
+      "Menu dan gambar hanya disimpan di browser ini dan tidak disinkronkan ke database atau browser customer lain.",
+    "Menu name": "Nama menu",
+    "Example: Iced Vanilla Latte": "Contoh: Es Vanilla Latte",
+    "Price (Rp)": "Harga (Rp)",
+    Description: "Deskripsi",
+    "Short menu description": "Deskripsi singkat menu",
+    "Menu image": "Gambar menu",
+    "image optimized for local browser storage":
+      "gambar dioptimalkan untuk penyimpanan lokal browser",
+    "JPG, PNG, or WebP · max 8 MB before compression":
+      "JPG, PNG, atau WebP · maks. 8 MB sebelum kompresi",
+    "Menu preview": "Pratinjau menu",
+    "Show this item as featured on the customer home page":
+      "Tampilkan menu ini sebagai unggulan di beranda customer",
+    "Preparing image...": "Menyiapkan gambar...",
+    "Save menu": "Simpan menu",
+    "Customer menu catalog": "Katalog menu customer",
+    "items ·": "item ·",
+    "added locally": "ditambahkan secara lokal",
+    "All items": "Semua menu",
+    Available: "Tersedia",
+    Unavailable: "Tidak tersedia",
+    "This browser only": "Hanya di browser ini",
+    "Existing menu": "Menu bawaan",
+    "Mark unavailable": "Tandai tidak tersedia",
+    "Make available": "Jadikan tersedia",
+    "No menu items match these filters.":
+      "Tidak ada menu yang cocok dengan filter ini.",
+    "The local menu catalog could not be read. Clear the corrupted browser data before adding items.":
+      "Katalog menu lokal tidak dapat dibaca. Hapus data browser yang rusak sebelum menambahkan menu.",
+    "Image could not be read.": "Gambar tidak dapat dibaca.",
+    "Image format could not be processed.":
+      "Format gambar tidak dapat diproses.",
+    "Choose a JPG, PNG, or WebP image.":
+      "Pilih gambar JPG, PNG, atau WebP.",
+    "Image size must be 8 MB or less.":
+      "Ukuran gambar maksimal 8 MB.",
+    "This browser cannot process the image.":
+      "Browser ini tidak dapat memproses gambar.",
+    "Image could not be compressed.": "Gambar tidak dapat dikompres.",
+    "Image is still too large after compression.":
+      "Gambar masih terlalu besar setelah dikompres.",
+    "The image could not be processed.":
+      "Gambar tidak dapat diproses.",
+    "Menu name must contain a letter or number.":
+      "Nama menu harus berisi huruf atau angka.",
+    "That menu name already exists. Choose a different name.":
+      "Nama menu sudah digunakan. Pilih nama yang berbeda.",
+    "Price must be greater than 0.": "Harga harus lebih besar dari 0.",
+    "Add a menu image first.": "Tambahkan gambar menu terlebih dahulu.",
+    "Menu saved in this browser. It will appear on the customer pages in this browser.":
+      "Menu tersimpan di browser ini dan akan tampil pada halaman customer di browser yang sama.",
+    "Menu could not be saved. Browser storage may be full.":
+      "Menu tidak dapat disimpan. Penyimpanan browser mungkin penuh.",
+    "Menu is available again.": "Menu tersedia kembali.",
+    "Menu marked unavailable. Existing cart items are preserved.":
+      "Menu ditandai tidak tersedia. Item di keranjang yang ada tetap dipertahankan.",
+    "Menu availability could not be updated.":
+      "Status ketersediaan menu tidak dapat diperbarui.",
+    Coffee: "Kopi",
+    "Non-coffee": "Non-kopi",
+    Tea: "Teh",
+    Pastry: "Pastri",
+    "Light meals": "Makanan ringan",
     "Purchase Draft Approval": "Persetujuan Draf Pembelian",
     "AI Activity Log": "Log Aktivitas AI",
     "AI Assistant Run View": "Detail Proses Asisten AI",
