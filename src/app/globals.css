@@ -1,26 +1,235 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: #f8f7f4;
+  --color-surface: #ffffff;
+  --color-sidebar: #222321;
+  --color-sidebar-active: #2f302d;
+  --color-sidebar-muted: #a8a79e;
+  --color-text: #292a27;
+  --color-text-muted: #66675f;
+  --color-rule: #e3dfd6;
+  --color-beige: #e8e2d8;
+  --color-olive: #87966a;
+  --color-olive-strong: #55633d;
+  --color-warning: #8a5a12;
+  --color-warning-surface: #f8efdc;
+  --color-critical: #a23e36;
+  --color-critical-surface: #f8e7e4;
+  --color-normal-surface: #edf1e8;
+
+  --font-sans: "Manrope", sans-serif;
+  --font-body: "Manrope", sans-serif;
+  --font-title: "Manrope", sans-serif;
+  --font-label: "Manrope", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+
+  --text-page-title: 26px;
+  --text-page-title--line-height: 32px;
+  --text-page-title--letter-spacing: -0.02em;
+  --text-page-title--font-weight: 700;
+  --text-section-title: 16px;
+  --text-section-title--line-height: 24px;
+  --text-section-title--letter-spacing: -0.01em;
+  --text-section-title--font-weight: 700;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 16px;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--font-weight: 600;
+  --text-mono-lg: 22px;
+  --text-mono-lg--line-height: 28px;
+  --text-mono-lg--letter-spacing: -0.02em;
+  --text-mono-lg--font-weight: 600;
+  --text-mono-md: 14px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-md--font-weight: 500;
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
+  --text-mono-sm--font-weight: 500;
+
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-2xl: 48px;
+
+  --radius-control: 4px;
+  --radius-panel: 6px;
+  --radius-dialog: 8px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  min-height: 100vh;
+  background: #f8f7f4;
+  color: #292a27;
+  font-family: "Manrope", sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.ledger-table th {
+  background: #e8e2d8;
+  color: #292a27;
+  font-weight: 500;
+  text-align: left;
+}
+
+.ledger-table th,
+.ledger-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #e3dfd6;
+  vertical-align: middle;
+}
+
+.ledger-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ledger-scroll {
+  overflow-x: auto;
+  border: 1px solid #e3dfd6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.field-control {
+  min-height: 38px;
+  width: 100%;
+  border: 1px solid #e3dfd6;
+  border-radius: 4px;
+  background: #fff;
+  padding: 8px 10px;
+  color: #292a27;
+  outline: none;
+}
+
+.field-control:focus {
+  border-color: #55633d;
+  box-shadow: 0 0 0 2px rgb(85 99 61 / 18%);
+}
+
+@keyframes favorite-pop {
+  0% {
+    transform: scale(0.72);
+  }
+  65% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cart-count-pop {
+  0% {
+    transform: scale(0.82);
+  }
+  65% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes admin-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes admin-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes admin-modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.favorite-pop {
+  animation: favorite-pop 240ms ease-out;
+}
+
+.cart-count-pop {
+  animation: cart-count-pop 260ms ease-out;
+}
+
+.admin-page-enter {
+  animation: admin-page-enter 220ms ease-out both;
+}
+
+.admin-toast-enter {
+  animation: admin-toast-enter 180ms ease-out both;
+}
+
+.admin-modal-enter {
+  animation: admin-modal-enter 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .favorite-pop,
+  .cart-count-pop,
+  .admin-page-enter,
+  .admin-toast-enter,
+  .admin-modal-enter {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .ledger-table th,
+  .ledger-table td {
+    white-space: nowrap;
+  }
 }
