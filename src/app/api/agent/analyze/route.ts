@@ -30,7 +30,15 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = await analyzeStockWithGemini(auth.user.id);
+    const locale = request.headers
+      .get("accept-language")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase()
+      .startsWith("en")
+      ? "en"
+      : "id";
+    const data = await analyzeStockWithGemini(auth.user.id, locale);
 
     return Response.json({
       success: true,

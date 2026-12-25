@@ -144,6 +144,7 @@ export function WorkspaceHeader({ userName }: { userName: string }) {
   const { locale } = useAdminLanguage();
   const [search, setSearch] = useState("");
   const [resultCount, setResultCount] = useState<number | null>(null);
+  const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
   const title = translateAdminText(titleForPath(pathname), locale);
   const searchPlaceholder =
     searchPlaceholders.find(([prefix]) => pathname.startsWith(prefix))?.[1] ??
@@ -182,6 +183,35 @@ export function WorkspaceHeader({ userName }: { userName: string }) {
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-sm">
+        <button
+          type="button"
+          aria-label={translateAdminText(
+            isMobileNavigationOpen
+              ? "Close admin navigation"
+              : "Open admin navigation",
+            locale,
+          )}
+          aria-expanded={isMobileNavigationOpen}
+          aria-controls="mobile-admin-navigation"
+          onClick={() => setIsMobileNavigationOpen((open) => !open)}
+          className="grid size-8 place-items-center rounded-control border border-rule bg-white hover:bg-beige lg:hidden"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="size-[18px]"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          >
+            {isMobileNavigationOpen ? (
+              <path d="m6 6 12 12M18 6 6 18" />
+            ) : (
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            )}
+          </svg>
+        </button>
         <label className="hidden h-8 w-[255px] items-center gap-sm rounded-control border border-rule bg-white px-sm text-text-muted md:flex">
           <Icon name="search" />
           <input
@@ -202,7 +232,10 @@ export function WorkspaceHeader({ userName }: { userName: string }) {
           type="button"
           aria-label={translateAdminText("Notifications", locale)}
           title={translateAdminText("Notifications", locale)}
-          onClick={() => router.push("/alerts")}
+          onClick={() => {
+            setIsMobileNavigationOpen(false);
+            router.push("/alerts");
+          }}
           className="relative grid size-8 place-items-center rounded-control border border-rule bg-white hover:bg-beige"
         >
           <Icon name="notifications" />
@@ -218,6 +251,36 @@ export function WorkspaceHeader({ userName }: { userName: string }) {
         </span>
         <span className="hidden text-body-sm sm:block">{userName}</span>
       </div>
+      <nav
+        id="mobile-admin-navigation"
+        aria-label={translateAdminText("Admin navigation", locale)}
+        className={`absolute inset-x-0 top-full z-30 border-b border-rule bg-white shadow-lg lg:hidden ${
+          isMobileNavigationOpen ? "block" : "hidden"
+        }`}
+      >
+        <ul className="max-h-[calc(100dvh-84px)] overflow-y-auto p-sm">
+          {navigation.map((item) => {
+            const isActive = item.href === activeHref(pathname);
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => setIsMobileNavigationOpen(false)}
+                  className={`flex items-center gap-sm rounded-control px-md py-sm text-label-md transition-colors ${
+                    isActive
+                      ? "bg-beige text-olive-strong"
+                      : "text-text hover:bg-beige"
+                  }`}
+                >
+                  <Icon name={item.icon} />
+                  {translateAdminText(item.label, locale)}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </header>
   );
 }
