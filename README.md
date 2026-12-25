@@ -97,7 +97,7 @@ Untuk analisis Gemini, buat API key di Google AI Studio dan simpan hanya di `.en
    npm run dev
    ```
 
-8. Buka `http://localhost:3000`. Endpoint chat Gemini tersedia bagi UI yang akan dibuat di atas API.
+8. Buka `http://localhost:3000`. Aplikasi sudah memiliki prototype UI; beberapa halaman workspace masih memakai data demo dan belum terhubung ke API.
 
 ## Database Development
 
@@ -178,16 +178,21 @@ Folder utama:
 
 ### Frontend and UX
 
-Urutan pekerjaan:
+Status saat ini:
 
-1. Membuat layout, sidebar, navigasi, dan komponen reusable.
-2. Membuat dashboard dengan data dummy terlebih dahulu.
-3. Membuat halaman bahan, supplier, dan transaksi.
-4. Membuat halaman peringatan stok rendah.
-5. Membuat halaman rekomendasi agen.
-6. Membuat kontrol Setujui, Tolak, dan Edit.
-7. Mengintegrasikan komponen dengan endpoint backend.
-8. Menangani loading, empty state, validasi, dan error state.
+- **Sudah ada sebagai prototype UI:** layout dan navigasi workspace, dashboard, halaman bahan, supplier, transaksi, peringatan stok, Assistant, serta daftar dan persetujuan pembelian.
+- **Masih berupa data/interaksi demo:** halaman Assistant dan pembelian, termasuk detail persetujuan seperti `/purchases/PO-DRAFT-084/approval`. Angka dan PO yang tampil di sana bukan data langsung dari database; tombol persetujuan belum memanggil API.
+- **Belum selesai:** menghubungkan halaman ke endpoint backend, memfungsikan alur edit/setujui/tolak dan penerimaan barang dari UI, serta menampilkan loading, empty, validasi, dan error state berdasarkan respons API.
+
+Prioritas perbaikan UI admin untuk handoff:
+
+1. Samakan sumber data dashboard dan halaman review PO. Data demo `PO-DRAFT-084` saat ini berbeda antara halaman: ringkasan berisi Fresh Milk 36 L, Fresh Cream 7 L, Chocolate Powder, dan Caramel Syrup dengan total Rp1.440.000; halaman review berisi Fresh Milk 24 L, Fresh Cream 6 L, Espresso Beans, dan Palm Sugar Syrup dengan total Rp1.291.000.
+2. Tampilkan penanda `Data demo` selama konten belum berasal dari backend. Jangan tampilkan tanggal, notifikasi, akun, atau status statis seolah-olah data live.
+3. Gunakan copy yang berfokus pada operasional, bukan promosi AI. Contoh: `Perhatian stok` dan `Lihat analisis` alih-alih `Proactive agent notice` dan `View trace`.
+4. Pastikan elemen yang tampak seperti kontrol benar-benar berfungsi. Filter `All`, `Needs reorder`, `Normal`, dan pilihan periode grafik harus berupa kontrol interaktif; jika belum berfungsi, tampilkan sebagai label biasa.
+5. Tambahkan navigasi admin untuk layar kecil. Sidebar saat ini tersembunyi di bawah breakpoint `lg` tanpa navigasi pengganti; sediakan menu mobile dan pastikan tabel tetap mudah digunakan.
+6. Perjelas grafik dengan label periode, legenda, dan nilai. Samakan gaya hover, focus keyboard, loading, empty state, dan error state di semua halaman.
+7. Pertahankan animasi yang singkat dan halus serta dukungan `prefers-reduced-motion`; prioritaskan konsistensi dan feedback yang jelas daripada menambah efek dekoratif.
 
 Folder utama:
 
