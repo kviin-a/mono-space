@@ -1,10 +1,19 @@
 import { requireAuthenticatedUser } from "@/lib/auth";
 import { analyzeStockWithGemini } from "@/agents/gemini-stock-agent";
+import {
+  getGeminiErrorResponse,
+  getSafeGeminiErrorMessage,
+} from "@/lib/gemini-error";
 
-function errorResponse(status: number, code: string, message: string) {
+function errorResponse(
+  status: number,
+  code: string,
+  message: string,
+  headers?: HeadersInit,
+) {
   return Response.json(
     { success: false, error: { code, message } },
-    { status },
+    { status, headers },
   );
 }
 
@@ -29,12 +38,19 @@ export async function POST(request: Request) {
       message: data.message,
     });
   } catch (error) {
-    console.error("POST /api/agent/analyze failed:", error);
+    const failure = getGeminiErrorResponse(error);
+    console.error("POST /api/agent/analyze failed:", {
+      errorName: error instanceof Error ? error.name : typeof error,
+      detail: getSafeGeminiErrorMessage(error),
+      code: failure.code,
+      status: failure.status,
+    });
 
     return errorResponse(
-      502,
-      "AI_PROVIDER_ERROR",
-      "Gemini gagal menyelesaikan analisis stok",
+      failure.status,
+      failure.code,
+      failure.message,
+      failure.retryAfter ? { "Retry-After": failure.retryAfter } : undefined,
     );
   }
 }

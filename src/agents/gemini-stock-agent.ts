@@ -7,7 +7,7 @@ import {
 } from "@/agents/stock-monitor.agent";
 
 export async function analyzeStockWithGemini(userId: bigint) {
-  const modelId = process.env.GEMINI_MODEL?.trim() || "gemini-4-neon";
+  const modelId = process.env.GEMINI_MODEL?.trim() || "gemini-helium";
   let snapshotToolExecuted = false;
 
   const result = await generateText({
@@ -31,7 +31,12 @@ export async function analyzeStockWithGemini(userId: bigint) {
         },
       }),
     },
-    toolChoice: { type: "tool", toolName: "get_stock_snapshot" },
+    prepareStep: ({ stepNumber }) => ({
+      toolChoice:
+        stepNumber === 0
+          ? { type: "tool", toolName: "get_stock_snapshot" }
+          : "none",
+    }),
     stopWhen: isStepCount(2),
     maxOutputTokens: 512,
     temperature: 0.2,

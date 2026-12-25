@@ -11,6 +11,7 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 - Rekomendasi restock berbasis aturan dengan persetujuan owner.
 - Human-in-the-Loop approval sebelum transaksi permanen.
 - Ringkasan analisis stok melalui Gemini dengan tool baca-saja.
+- Chat uji Gemini untuk mencoba percakapan tanpa mengakses database inventori.
 - Data sintetis untuk pengujian dan demo kompetisi.
 
 ## Tech Stack
@@ -48,7 +49,7 @@ OWNER_NAME=""
 OWNER_EMAIL=""
 OWNER_PASSWORD=""
 GOOGLE_GENERATIVE_AI_API_KEY=""
-GEMINI_MODEL="gemini-4-neon"
+GEMINI_MODEL="gemini-helium"
 ```
 
 Jangan commit `.env`. Gunakan `.env.example` sebagai format konfigurasi tanpa kredensial nyata.
@@ -96,7 +97,7 @@ Untuk analisis Gemini, buat API key di Google AI Studio dan simpan hanya di `.en
    npm run dev
    ```
 
-8. Buka `http://localhost:3000`.
+8. Buka `http://localhost:3000`. Endpoint chat Gemini tersedia bagi UI yang akan dibuat di atas API.
 
 ## Database Development
 
@@ -221,6 +222,7 @@ Endpoint MVP:
 | POST | `/api/transactions` | Membuat transaksi baru |
 | GET | `/api/alerts` | Daftar stok rendah |
 | POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi pending |
+| POST | `/api/agent/chat` | Mengirim percakapan uji ke Gemini tanpa akses data inventori |
 | POST | `/api/agent/approve` | Mengedit, menyetujui, atau menolak rekomendasi |
 
 Semua endpoint data memerlukan sesi login; hanya endpoint login, pemeriksaan sesi, dan logout yang publik. Cookie sesi bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat production. Pendaftaran publik tidak tersedia. Login memerlukan akun owner yang disiapkan lewat `.env` dan `npm run prisma:seed`.
@@ -235,6 +237,18 @@ Request `POST /api/auth/login` menggunakan JSON:
 ```
 
 Login mengembalikan cookie sesi selama tujuh hari. Browser mengirim cookie itu otomatis untuk API berikutnya; gunakan `GET /api/auth/me` untuk memastikan sesi aktif dan `POST /api/auth/logout` untuk mengakhirinya.
+
+`POST /api/agent/chat` memerlukan sesi login dan menerima `messages` berupa 1–12 pesan ber-role `user` atau `assistant`, dengan pesan terakhir dari `user`. Endpoint ini menguji percakapan Gemini tanpa mengakses database inventori. Contoh body:
+
+```json
+{
+  "messages": [
+    { "role": "user", "content": "Hai, perkenalkan dirimu." }
+  ]
+}
+```
+
+Balasan ada di `data.message`; UI dapat mengirim riwayat percakapan sebelumnya bersama pesan terbaru.
 
 `GET /api/alerts` menghitung peringatan dari stok bahan aktif: stok `0` atau kurang berstatus `OUT_OF_STOCK`; stok positif yang sama dengan atau di bawah batas minimum berstatus `LOW_STOCK`. Jika baris inventory belum ada, stok dihitung `0`. Endpoint ini tidak menyimpan alert ke tabel `stock_alerts`.
 
