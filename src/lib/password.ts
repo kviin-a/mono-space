@@ -41,8 +41,17 @@ export async function hashPassword(password: string) {
 }
 
 export async function verifyPassword(password: string, storedHash: string) {
-  const [algorithm, storedCost, storedBlockSize, storedParallelization, saltHex, keyHex] =
-    storedHash.split("$");
+  const parts = storedHash.split("$");
+  if (parts.length !== 6) return false;
+
+  const [
+    algorithm,
+    storedCost,
+    storedBlockSize,
+    storedParallelization,
+    saltHex,
+    keyHex,
+  ] = parts;
 
   if (
     algorithm !== "scrypt" ||

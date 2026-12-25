@@ -10,6 +10,7 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 - Rekap laporan dan riwayat transaksi.
 - Rekomendasi restock berbasis aturan dengan persetujuan owner.
 - Human-in-the-Loop approval sebelum transaksi permanen.
+- Ringkasan analisis stok melalui Gemini dengan tool baca-saja.
 - Data sintetis untuk pengujian dan demo kompetisi.
 
 ## Tech Stack
@@ -46,10 +47,13 @@ NODE_ENV="development"
 OWNER_NAME=""
 OWNER_EMAIL=""
 OWNER_PASSWORD=""
+GOOGLE_GENERATIVE_AI_API_KEY=""
+GEMINI_MODEL="gemini-4-neon"
 ```
 
 Jangan commit `.env`. Gunakan `.env.example` sebagai format konfigurasi tanpa kredensial nyata.
 Untuk membuat akun owner saat seed, isi ketiga variabel `OWNER_*` di `.env` dengan nama, email, dan password unik minimal 12 karakter. Akun owner hanya dibuat jika email tersebut belum ada; seeder tidak mengubah password akun existing.
+Untuk analisis Gemini, buat API key di Google AI Studio dan simpan hanya di `.env` lokal pada `GOOGLE_GENERATIVE_AI_API_KEY`. Jangan kirim atau commit key tersebut. Server mengirim ke Gemini hanya data snapshot stok yang diperlukan; Gemini tidak dapat menyetujui atau menerima pembelian. Kuantitas usulan tetap dihitung oleh service deterministik dan memerlukan approval owner.
 
 ## Getting Started
 
@@ -112,6 +116,24 @@ npx prisma db seed
 ```
 
 Hindari mengedit atau menghapus migrasi yang sudah dibagikan karena dapat membuat perbedaan struktur database antaranggota tim.
+
+## Testing
+
+Jalankan tes unit:
+
+```bash
+npm test
+```
+
+Tes integrasi pembelian memakai database terpisah. Buat database bernama `mono_space_test`, lalu buat `.env.test.local` dengan `DATABASE_URL` yang menunjuk ke database tersebut. Jangan gunakan database demo atau production. Tes akan menolak URL dengan nama database yang tidak berakhiran `_test` atau yang sama dengan database di `.env`.
+
+Jalankan tes integrasi:
+
+```bash
+npm run test:integration
+```
+
+Perintah tersebut menerapkan migrasi yang masih tertunda hanya ke database tes, lalu menguji persetujuan pembelian dan penerimaan stok. Tes membuat data dengan ID unik dan membersihkan hanya data fixture tersebut.
 
 ## Team Work Division
 

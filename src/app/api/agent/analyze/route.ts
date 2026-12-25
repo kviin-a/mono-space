@@ -1,5 +1,5 @@
 import { requireAuthenticatedUser } from "@/lib/auth";
-import { analyzeStockAndCreateRecommendations } from "@/agents/stock-monitor.agent";
+import { analyzeStockWithGemini } from "@/agents/gemini-stock-agent";
 
 function errorResponse(status: number, code: string, message: string) {
   return Response.json(
@@ -12,8 +12,16 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
+    return errorResponse(
+      503,
+      "AI_NOT_CONFIGURED",
+      "Konfigurasi Gemini belum tersedia di server",
+    );
+  }
+
   try {
-    const data = await analyzeStockAndCreateRecommendations(auth.user.id);
+    const data = await analyzeStockWithGemini(auth.user.id);
 
     return Response.json({
       success: true,
@@ -24,9 +32,9 @@ export async function POST(request: Request) {
     console.error("POST /api/agent/analyze failed:", error);
 
     return errorResponse(
-      500,
-      "INTERNAL_SERVER_ERROR",
-      "Gagal menganalisis stok",
+      502,
+      "AI_PROVIDER_ERROR",
+      "Gemini gagal menyelesaikan analisis stok",
     );
   }
 }

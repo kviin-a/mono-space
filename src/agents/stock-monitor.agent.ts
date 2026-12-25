@@ -21,6 +21,65 @@ type SkippedItem = {
   reason: string;
 };
 
+export async function getStockSnapshot() {
+  const ingredients = await prisma.ingredients.findMany({
+    where: {
+      is_active: true,
+      minimum_stock: { gt: 0 },
+    },
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      unit: true,
+      minimum_stock: true,
+      inventory: {
+        select: {
+          quantity: true,
+        },
+      },
+    },
+  });
+
+  const openPurchaseItems = await prisma.purchase_items.findMany({
+    where: {
+      purchases: {
+        is: {
+          status: { in: ["DRAFT", "PENDING_APPROVAL"] },
+        },
+      },
+    },
+    select: { ingredient_id: true },
+  });
+  const alreadyOrdered = new Set(
+    openPurchaseItems.map((item) => item.ingredient_id.toString()),
+  );
+  const lowStock = ingredients.flatMap((ingredient) => {
+    const currentQuantity =
+      ingredient.inventory?.quantity ?? new Prisma.Decimal(0);
+
+    if (!currentQuantity.lessThan(ingredient.minimum_stock)) {
+      return [];
+    }
+
+    return [{
+      sku: ingredient.sku,
+      name: ingredient.name,
+      unit: ingredient.unit,
+      currentQuantity: currentQuantity.toString(),
+      minimumStock: ingredient.minimum_stock.toString(),
+      alreadyIncludedInOpenPurchase: alreadyOrdered.has(
+        ingredient.id.toString(),
+      ),
+    }];
+  });
+
+  return {
+    trackedIngredients: ingredients.length,
+    lowStock,
+  };
+}
+
 export async function analyzeStockAndCreateRecommendations(userId: bigint) {
   return prisma.$transaction(
     async (database) => {

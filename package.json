@@ -7,18 +7,23 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --import tsx --test src/lib/password.test.ts src/app/api/agent/approve/validation.test.ts",
+    "test:integration": "tsx scripts/run-integration-tests.ts",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:seed": "prisma db seed"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.149",
     "@prisma/adapter-mariadb": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "ai": "^7.1.20",
     "dotenv": "^18.0.10",
     "mariadb": "^3.5.6",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
