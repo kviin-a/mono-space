@@ -8,12 +8,19 @@ import {
   receivePurchase,
   reviewAgentPurchase,
 } from "@/services/purchase.service";
+import {
+  analyzeStockAndCreateRecommendations,
+  getStockRecommendationPreview,
+  StockRecommendationPreviewChangedError,
+} from "@/agents/stock-monitor.agent";
 
 const suffix = randomUUID().replace(/-/g, "");
 let ownerId: bigint | undefined;
 let supplierId: bigint | undefined;
 let ingredientId: bigint | undefined;
+let recommendationIngredientId: bigint | undefined;
 let purchaseId: bigint | undefined;
+const recommendationPurchaseIds: bigint[] = [];
 
 before(async () => {
   const owner = await prisma.users.create({
@@ -50,6 +57,26 @@ before(async () => {
     },
   });
 
+  const recommendationIngredient = await prisma.ingredients.create({
+    data: {
+      default_supplier_id: supplier.id,
+      sku: `RESTOCK-${suffix}`,
+      name: `Restock ingredient ${suffix}`,
+      unit: "unit",
+      minimum_stock: new Prisma.Decimal("3.000"),
+      purchase_price: new Prisma.Decimal("8.00"),
+    },
+    select: { id: true },
+  });
+  recommendationIngredientId = recommendationIngredient.id;
+
+  await prisma.inventory.create({
+    data: {
+      ingredient_id: recommendationIngredient.id,
+      quantity: new Prisma.Decimal("0.500"),
+    },
+  });
+
   const purchase = await prisma.purchases.create({
     data: {
       supplier_id: supplier.id,
@@ -77,6 +104,21 @@ after(async () => {
         where: { reference_type: "PURCHASE", reference_id: purchaseId },
       });
       await prisma.purchases.deleteMany({ where: { id: purchaseId } });
+    }
+
+    for (const recommendationPurchaseId of recommendationPurchaseIds) {
+      await prisma.purchases.deleteMany({
+        where: { id: recommendationPurchaseId },
+      });
+    }
+
+    if (recommendationIngredientId) {
+      await prisma.inventory.deleteMany({
+        where: { ingredient_id: recommendationIngredientId },
+      });
+      await prisma.ingredients.deleteMany({
+        where: { id: recommendationIngredientId },
+      });
     }
 
     if (ingredientId) {
@@ -162,5 +204,64 @@ it("approves without changing stock and receives the purchase exactly once", asy
       },
     }),
     1,
+  );
+});
+
+it("creates pending recommendations only when the confirmed preview is still current", async () => {
+  assert.ok(ownerId);
+  assert.ok(recommendationIngredientId);
+  const targetIngredientId = recommendationIngredientId;
+
+  const firstPreview = await getStockRecommendationPreview();
+  assert.ok(
+    firstPreview.recommendations.some((group) =>
+      group.items.some(
+        (item) => item.ingredientId === targetIngredientId.toString(),
+      ),
+    ),
+  );
+
+  await prisma.inventory.update({
+    where: { ingredient_id: targetIngredientId },
+    data: { quantity: new Prisma.Decimal("3.000") },
+  });
+
+  await assert.rejects(
+    analyzeStockAndCreateRecommendations(ownerId, firstPreview),
+    (error: unknown) =>
+      error instanceof StockRecommendationPreviewChangedError,
+  );
+  assert.equal(
+    await prisma.purchases.count({ where: { created_by: ownerId } }),
+    0,
+  );
+
+  await prisma.inventory.update({
+    where: { ingredient_id: targetIngredientId },
+    data: { quantity: new Prisma.Decimal("0.500") },
+  });
+  const confirmedPreview = await getStockRecommendationPreview();
+  const result = await analyzeStockAndCreateRecommendations(
+    ownerId,
+    confirmedPreview,
+  );
+
+  recommendationPurchaseIds.push(
+    ...result.recommendations.map((recommendation) =>
+      BigInt(recommendation.purchaseId),
+    ),
+  );
+  assert.ok(result.recommendations.length > 0);
+  assert.ok(
+    result.recommendations.every(
+      (recommendation) => recommendation.status === "PENDING_APPROVAL",
+    ),
+  );
+  assert.ok(
+    result.recommendations.some((recommendation) =>
+      recommendation.items.some(
+        (item) => item.ingredientId === targetIngredientId.toString(),
+      ),
+    ),
   );
 });

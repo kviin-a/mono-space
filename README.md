@@ -26,7 +26,7 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 
 ## System Prerequisites
 
-- Node.js 20 atau lebih baru.
+- Node.js 22 atau lebih baru.
 - npm 10 atau lebih baru.
 - MySQL atau MariaDB lokal.
 - Database lokal bernama `mono_space`.
@@ -125,6 +125,22 @@ Jalankan tes unit:
 ```bash
 npm test
 ```
+
+Jalankan chatbot Gemini dari terminal:
+
+```bash
+npm run agent
+```
+
+Perintah ini memakai `GOOGLE_GENERATIVE_AI_API_KEY` dari `.env` untuk chat umum, menyimpan konteks percakapan sementara selama proses berjalan, dan berhenti saat menerima `exit`, `quit`, `/exit`, atau `/quit`. Pertanyaan stok dan preview restock dijawab langsung dari `DATABASE_URL` dengan perhitungan deterministik; keduanya hanya-baca dan tidak membuat record pembelian. Preview juga menampilkan ID dan status pembelian terbuka yang menyebabkan bahan dilewati. Coba tanyakan, misalnya, “Buat preview rekomendasi restock dan jelaskan bahan yang dilewati.” Agent tidak dapat menyetujui pembelian maupun mengubah data.
+
+Untuk meminta owner membuat rekomendasi berstatus `PENDING_APPROVAL`, jalankan:
+
+```bash
+npm run agent:confirm
+```
+
+Perintah ini meminta login owner (password tidak ditampilkan), menampilkan preview terbaru, lalu meminta frasa `BUAT PENDING APPROVAL` secara eksplisit. Preview dicek ulang di dalam transaksi; jika berubah, pembelian tidak dibuat. Perintah ini tidak menyetujui atau menerima pembelian.
 
 Tes integrasi pembelian memakai database terpisah. Buat database bernama `mono_space_test`, lalu buat `.env.test.local` dengan `DATABASE_URL` yang menunjuk ke database tersebut. Jangan gunakan database demo atau production. Tes akan menolak URL dengan nama database yang tidak berakhiran `_test` atau yang sama dengan database di `.env`.
 

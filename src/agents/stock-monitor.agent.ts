@@ -1,25 +1,34 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import {
+  buildStockRecommendationPreview,
+  indexOpenPurchaseRecords,
+  stockRecommendationPreviewsMatch,
+  type OpenPurchaseRecord,
+  type StockRecommendationPreview,
+  type StockRecommendationIngredient,
+} from "./stock-recommendation";
 
-type RecommendationItem = {
-  ingredientId: bigint;
-  sku: string;
-  name: string;
-  unit: string;
-  currentQuantity: Prisma.Decimal;
-  minimumStock: Prisma.Decimal;
-  quantity: Prisma.Decimal;
-  unitPrice: Prisma.Decimal;
-  lineTotal: Prisma.Decimal;
-  reason: string;
-};
+function groupOpenPurchaseItems(
+  items: {
+    ingredient_id: bigint;
+    purchases: { id: bigint; status: string };
+  }[],
+) {
+  const records: OpenPurchaseRecord[] = items.map((item) => ({
+    ingredientId: item.ingredient_id,
+    purchaseId: item.purchases.id,
+    status: item.purchases.status,
+  }));
+  return indexOpenPurchaseRecords(records);
+}
 
-type SkippedItem = {
-  ingredientId: string;
-  sku: string;
-  name: string;
-  reason: string;
-};
+export class StockRecommendationPreviewChangedError extends Error {
+  constructor() {
+    super("Preview stok berubah; buat preview baru sebelum melanjutkan.");
+    this.name = "StockRecommendationPreviewChangedError";
+  }
+}
 
 export async function getStockSnapshot() {
   const ingredients = await prisma.ingredients.findMany({
@@ -49,11 +58,17 @@ export async function getStockSnapshot() {
         },
       },
     },
-    select: { ingredient_id: true },
+    select: {
+      ingredient_id: true,
+      purchases: {
+        select: {
+          id: true,
+          status: true,
+        },
+      },
+    },
   });
-  const alreadyOrdered = new Set(
-    openPurchaseItems.map((item) => item.ingredient_id.toString()),
-  );
+  const openPurchasesByIngredient = groupOpenPurchaseItems(openPurchaseItems);
   const lowStock = ingredients.flatMap((ingredient) => {
     const currentQuantity =
       ingredient.inventory?.quantity ?? new Prisma.Decimal(0);
@@ -62,15 +77,16 @@ export async function getStockSnapshot() {
       return [];
     }
 
+    const openPurchases =
+      openPurchasesByIngredient.get(ingredient.id.toString()) ?? [];
     return [{
       sku: ingredient.sku,
       name: ingredient.name,
       unit: ingredient.unit,
       currentQuantity: currentQuantity.toString(),
       minimumStock: ingredient.minimum_stock.toString(),
-      alreadyIncludedInOpenPurchase: alreadyOrdered.has(
-        ingredient.id.toString(),
-      ),
+      alreadyIncludedInOpenPurchase: openPurchases.length > 0,
+      openPurchases,
     }];
   });
 
@@ -80,7 +96,82 @@ export async function getStockSnapshot() {
   };
 }
 
-export async function analyzeStockAndCreateRecommendations(userId: bigint) {
+export async function getStockRecommendationPreview() {
+  const ingredients = await prisma.ingredients.findMany({
+    where: {
+      is_active: true,
+      minimum_stock: { gt: 0 },
+    },
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      unit: true,
+      minimum_stock: true,
+      purchase_price: true,
+      default_supplier_id: true,
+      suppliers: {
+        select: {
+          name: true,
+          is_active: true,
+        },
+      },
+      inventory: {
+        select: {
+          quantity: true,
+        },
+      },
+    },
+    orderBy: { id: "asc" },
+  });
+  const openPurchaseItems = await prisma.purchase_items.findMany({
+    where: {
+      purchases: {
+        is: {
+          status: { in: ["DRAFT", "PENDING_APPROVAL"] },
+        },
+      },
+    },
+    select: {
+      ingredient_id: true,
+      purchases: {
+        select: {
+          id: true,
+          status: true,
+        },
+      },
+    },
+  });
+  const openPurchasesByIngredient = groupOpenPurchaseItems(openPurchaseItems);
+  const recommendationIngredients: StockRecommendationIngredient[] =
+    ingredients.map((ingredient) => ({
+      id: ingredient.id,
+      sku: ingredient.sku,
+      name: ingredient.name,
+      unit: ingredient.unit,
+      minimumStock: ingredient.minimum_stock,
+      purchasePrice: ingredient.purchase_price,
+      defaultSupplierId: ingredient.default_supplier_id,
+      supplier: ingredient.suppliers
+        ? {
+            name: ingredient.suppliers.name,
+            isActive: ingredient.suppliers.is_active,
+          }
+        : null,
+      currentQuantity:
+        ingredient.inventory?.quantity ?? new Prisma.Decimal(0),
+    }));
+
+  return buildStockRecommendationPreview(
+    recommendationIngredients,
+    openPurchasesByIngredient,
+  );
+}
+
+export async function analyzeStockAndCreateRecommendations(
+  userId: bigint,
+  expectedPreview?: StockRecommendationPreview,
+) {
   return prisma.$transaction(
     async (database) => {
       const ingredients = await database.ingredients.findMany({
@@ -108,6 +199,7 @@ export async function analyzeStockAndCreateRecommendations(userId: bigint) {
             },
           },
         },
+        orderBy: { id: "asc" },
       });
 
       const openPurchaseItems = await database.purchase_items.findMany({
@@ -118,127 +210,63 @@ export async function analyzeStockAndCreateRecommendations(userId: bigint) {
             },
           },
         },
-        select: { ingredient_id: true },
+        select: {
+          ingredient_id: true,
+          purchases: {
+            select: {
+              id: true,
+              status: true,
+            },
+          },
+        },
       });
-      const alreadyOrdered = new Set(
-        openPurchaseItems.map((item) => item.ingredient_id.toString()),
-      );
-      const groupedBySupplier = new Map<
-        bigint,
-        { name: string; items: RecommendationItem[] }
-      >();
-      const skipped: SkippedItem[] = [];
-
-      for (const ingredient of ingredients) {
-        const currentQuantity =
-          ingredient.inventory?.quantity ?? new Prisma.Decimal(0);
-
-        if (!currentQuantity.lessThan(ingredient.minimum_stock)) {
-          continue;
-        }
-
-        if (alreadyOrdered.has(ingredient.id.toString())) {
-          skipped.push({
-            ingredientId: ingredient.id.toString(),
-            sku: ingredient.sku,
-            name: ingredient.name,
-            reason: "Sudah tercakup dalam pembelian DRAFT atau menunggu approval",
-          });
-          continue;
-        }
-
-        if (
-          !ingredient.default_supplier_id ||
-          !ingredient.suppliers ||
-          !ingredient.suppliers.is_active
-        ) {
-          skipped.push({
-            ingredientId: ingredient.id.toString(),
-            sku: ingredient.sku,
-            name: ingredient.name,
-            reason: "Tidak memiliki supplier default yang aktif",
-          });
-          continue;
-        }
-
-        if (ingredient.purchase_price.lessThanOrEqualTo(0)) {
-          skipped.push({
-            ingredientId: ingredient.id.toString(),
-            sku: ingredient.sku,
-            name: ingredient.name,
-            reason: "Harga beli harus diisi sebelum membuat rekomendasi",
-          });
-          continue;
-        }
-
-        const quantity = ingredient.minimum_stock.minus(currentQuantity);
-        const unitPrice = ingredient.purchase_price;
-        const lineTotal = quantity.mul(unitPrice).toDecimalPlaces(2);
-        const reason =
-          `Stok ${currentQuantity.toString()} ${ingredient.unit} di bawah ` +
-          `minimum ${ingredient.minimum_stock.toString()} ${ingredient.unit}; ` +
-          `rekomendasi mengisi selisih ${quantity.toString()} ${ingredient.unit}.`;
-        const group = groupedBySupplier.get(ingredient.default_supplier_id);
-
-        const item = {
-          ingredientId: ingredient.id,
+      const openPurchasesByIngredient =
+        groupOpenPurchaseItems(openPurchaseItems);
+      const preview = buildStockRecommendationPreview(
+        ingredients.map((ingredient) => ({
+          id: ingredient.id,
           sku: ingredient.sku,
           name: ingredient.name,
           unit: ingredient.unit,
-          currentQuantity,
           minimumStock: ingredient.minimum_stock,
-          quantity,
-          unitPrice,
-          lineTotal,
-          reason,
-        };
-
-        if (group) {
-          group.items.push(item);
-        } else {
-          groupedBySupplier.set(ingredient.default_supplier_id, {
-            name: ingredient.suppliers.name,
-            items: [item],
-          });
-        }
+          purchasePrice: ingredient.purchase_price,
+          defaultSupplierId: ingredient.default_supplier_id,
+          supplier: ingredient.suppliers
+            ? {
+                name: ingredient.suppliers.name,
+                isActive: ingredient.suppliers.is_active,
+              }
+            : null,
+          currentQuantity:
+            ingredient.inventory?.quantity ?? new Prisma.Decimal(0),
+        })),
+        openPurchasesByIngredient,
+      );
+      if (
+        expectedPreview &&
+        !stockRecommendationPreviewsMatch(preview, expectedPreview)
+      ) {
+        throw new StockRecommendationPreviewChangedError();
       }
 
       const recommendations = [];
-      const maxMoney = new Prisma.Decimal("999999999999.99");
 
-      for (const [supplierId, group] of groupedBySupplier) {
-        const subtotal = group.items.reduce(
-          (total, item) => total.plus(item.lineTotal),
-          new Prisma.Decimal(0),
-        );
-
-        if (subtotal.greaterThan(maxMoney)) {
-          for (const item of group.items) {
-            skipped.push({
-              ingredientId: item.ingredientId.toString(),
-              sku: item.sku,
-              name: item.name,
-              reason: "Total rekomendasi melebihi batas nilai pembelian",
-            });
-          }
-          continue;
-        }
-
+      for (const group of preview.recommendations) {
+        const supplierId = BigInt(group.supplier.id);
+        const subtotal = new Prisma.Decimal(group.subtotal);
         const createdPurchase = await database.purchases.create({
           data: {
             supplier_id: supplierId,
             status: "PENDING_APPROVAL",
             subtotal,
-            notes: group.items
-              .map((item) => item.reason)
-              .join("\n"),
+            notes: group.items.map((item) => item.reason).join("\n"),
             created_by: userId,
             purchase_items: {
               create: group.items.map((item) => ({
-                ingredient_id: item.ingredientId,
-                quantity: item.quantity,
-                unit_price: item.unitPrice,
-                line_total: item.lineTotal,
+                ingredient_id: BigInt(item.ingredientId),
+                quantity: new Prisma.Decimal(item.quantity),
+                unit_price: new Prisma.Decimal(item.unitPrice),
+                line_total: new Prisma.Decimal(item.lineTotal),
               })),
             },
           },
@@ -268,13 +296,14 @@ export async function analyzeStockAndCreateRecommendations(userId: bigint) {
           status: "PENDING_APPROVAL" as const,
           supplier: {
             id: supplierId.toString(),
-            name: group.name,
+            name: group.supplier.name,
           },
           subtotal: subtotal.toString(),
           items: createdPurchase.purchase_items.map((purchaseItem) => {
             const item = group.items.find(
               (candidate) =>
-                candidate.ingredientId === purchaseItem.ingredients.id,
+                candidate.ingredientId ===
+                purchaseItem.ingredients.id.toString(),
             );
 
             if (!item) {
@@ -289,8 +318,8 @@ export async function analyzeStockAndCreateRecommendations(userId: bigint) {
               sku: purchaseItem.ingredients.sku,
               name: purchaseItem.ingredients.name,
               unit: purchaseItem.ingredients.unit,
-              currentQuantity: item.currentQuantity.toString(),
-              minimumStock: item.minimumStock.toString(),
+              currentQuantity: item.currentQuantity,
+              minimumStock: item.minimumStock,
               quantity: purchaseItem.quantity.toString(),
               unitPrice: purchaseItem.unit_price.toString(),
               lineTotal: purchaseItem.line_total.toString(),
@@ -302,7 +331,7 @@ export async function analyzeStockAndCreateRecommendations(userId: bigint) {
 
       return {
         recommendations,
-        skipped,
+        skipped: preview.skipped,
         message:
           "Analisis aturan stok selesai; rekomendasi menunggu persetujuan owner",
       };
