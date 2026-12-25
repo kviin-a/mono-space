@@ -14,7 +14,40 @@ type AppShellProps = {
   children: ReactNode;
 };
 
-export async function AppShell({ children }: AppShellProps) {
+export function AppShell({ children }: AppShellProps) {
+  return (
+    <Suspense fallback={<AppShellFallback />}>
+      <AuthenticatedAppShell>{children}</AuthenticatedAppShell>
+    </Suspense>
+  );
+}
+
+function AppShellFallback() {
+  return (
+    <div className="min-h-screen bg-background text-text" aria-busy="true">
+      <aside className="fixed inset-y-0 left-0 hidden w-[232px] border-r border-rule/15 bg-sidebar lg:block">
+        <div className="h-24 animate-pulse border-b border-sidebar-active bg-sidebar-active" />
+        <div className="space-y-sm p-lg">
+          <div className="h-8 animate-pulse rounded-control bg-sidebar-active" />
+          <div className="h-8 animate-pulse rounded-control bg-sidebar-active" />
+          <div className="h-8 animate-pulse rounded-control bg-sidebar-active" />
+        </div>
+      </aside>
+      <div className="min-h-screen lg:ml-[232px]">
+        <div className="h-[72px] animate-pulse border-b border-rule/15 bg-white" />
+        <main
+          aria-busy="true"
+          className="space-y-md px-md py-lg sm:px-xl"
+        >
+          <div className="h-8 w-40 animate-pulse rounded-control bg-beige" />
+          <div className="h-40 animate-pulse rounded-panel bg-white" />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+async function AuthenticatedAppShell({ children }: AppShellProps) {
   const user = await requireWorkspacePageUser();
   const initials = user.name
     .split(/\s+/)

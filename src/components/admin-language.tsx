@@ -225,6 +225,53 @@ const translations: Record<AdminLocale, Record<string, string>> = {
       "Berapa nilai inventaris saat ini?",
     "Cafe profile": "Profil kafe",
     "New question": "Pertanyaan baru",
+    Recent: "Terbaru",
+    "No questions in this session yet.": "Belum ada pertanyaan di sesi ini.",
+    "Which ingredients are below minimum stock?":
+      "Bahan apa yang berada di bawah stok minimum?",
+    "How much milk did we use this week?":
+      "Berapa banyak susu yang digunakan minggu ini?",
+    "How did sales perform over the last 7 days?":
+      "Bagaimana penjualan selama 7 hari terakhir?",
+    "What should I check before placing a purchase order?":
+      "Apa yang perlu diperiksa sebelum membuat pesanan pembelian?",
+    "Ask about current inventory, usage, sales, and purchases.":
+      "Tanyakan tentang inventaris, pemakaian, penjualan, dan pembelian saat ini.",
+    "Current database snapshot": "Snapshot database terbaru",
+    "Conversation history": "Riwayat percakapan",
+    messages: "pesan",
+    "Ask about stock levels, ingredient usage, sales, and open purchases.":
+      "Tanyakan tentang stok, pemakaian bahan, penjualan, dan pembelian terbuka.",
+    "Thinking...": "Sedang berpikir...",
+    "Purchase recommendations are waiting for owner approval. No order was placed and stock was not changed.":
+      "Rekomendasi pembelian menunggu persetujuan owner. Pesanan belum dibuat dan stok tidak berubah.",
+    "No purchase recommendations could be created.":
+      "Tidak ada rekomendasi pembelian yang dapat dibuat.",
+    "Some ingredients were skipped because supplier or purchase data is incomplete.":
+      "Beberapa bahan dilewati karena data pemasok atau pembelian belum lengkap.",
+    "The AI response was invalid.": "Respons AI tidak valid.",
+    "Review pending purchase": "Tinjau pembelian yang menunggu",
+    "Below minimum": "Di bawah minimum",
+    "Inventory snapshot": "Snapshot inventaris",
+    "View inventory": "Lihat inventaris",
+    "No ingredients have been recorded.": "Belum ada bahan yang tercatat.",
+    "more ingredients need attention":
+      "bahan lainnya perlu diperhatikan",
+    "Prepare purchase recommendations": "Siapkan rekomendasi pembelian",
+    "Creates pending recommendations for owner approval. It does not place an order or change stock.":
+      "Membuat rekomendasi yang menunggu persetujuan owner. Tidak membuat pesanan atau mengubah stok.",
+    "To create recommendations, ingredients need a minimum stock level and an active default supplier.":
+      "Agar rekomendasi dapat dibuat, bahan perlu memiliki batas minimum stok dan pemasok default yang aktif.",
+    "Analyze stock": "Analisis stok",
+    Continue: "Lanjutkan",
+    "Snapshot updated": "Snapshot diperbarui",
+    "Analyze current stock and prepare purchase recommendations.":
+      "Analisis stok saat ini dan siapkan rekomendasi pembelian.",
+    "Stock analysis is complete.": "Analisis stok selesai.",
+    "Answers use a database snapshot. The assistant will not change stock or place orders through chat.":
+      "Jawaban menggunakan snapshot database. Asisten tidak mengubah stok atau membuat pesanan melalui chat.",
+    ingredients: "bahan",
+    Normal: "Normal",
     "Finding:": "Temuan:",
     "Recommendation:": "Rekomendasi:",
     "Suggested:": "Saran:",

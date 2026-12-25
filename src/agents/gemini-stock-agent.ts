@@ -6,9 +6,16 @@ import {
   getStockSnapshot,
 } from "@/agents/stock-monitor.agent";
 
-export async function analyzeStockWithGemini(userId: bigint) {
+export async function analyzeStockWithGemini(
+  userId: bigint,
+  locale: "en" | "id" = "id",
+) {
   const modelId = process.env.GEMINI_MODEL?.trim() || "gemini-helium";
   let snapshotToolExecuted = false;
+  const languageInstruction =
+    locale === "en"
+      ? "Answer in clear, concise English."
+      : "Jawab ringkas dalam Bahasa Indonesia.";
 
   const result = await generateText({
     model: google(modelId),
@@ -16,7 +23,8 @@ export async function analyzeStockWithGemini(userId: bigint) {
       "Kamu adalah asisten pemantau stok MONO_SPACE. Gunakan tool get_stock_snapshot " +
       "tepat satu kali. Jelaskan bahan yang berada di bawah stok minimum berdasarkan " +
       "data tool saja. Jangan mengarang jumlah pembelian, harga, atau supplier. " +
-      "Jangan menyetujui atau menerima pembelian. Jawab ringkas dalam Bahasa Indonesia.",
+      "Jangan menyetujui atau menerima pembelian. " +
+      languageInstruction,
     prompt:
       "Periksa kondisi stok saat ini dan jelaskan temuan penting untuk owner.",
     tools: {

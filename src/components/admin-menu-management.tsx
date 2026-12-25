@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { AdminTranslatedContent } from "@/components/admin-language";
 import { StatusBadge } from "@/components/inventory-ui";
 import { listMenuItems } from "@/services/menu-item.service";
@@ -11,6 +12,7 @@ function formatCurrency(value: string) {
 }
 
 export async function AdminMenuManagement() {
+  await io();
   const menuItems = await listMenuItems();
 
   return (

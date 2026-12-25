@@ -13,7 +13,8 @@
     "test:integration": "tsx scripts/run-integration-tests.ts",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
-    "prisma:seed": "prisma db seed"
+    "prisma:seed": "prisma db seed",
+    "prisma:seed-menu": "tsx prisma/seed-menu.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",
