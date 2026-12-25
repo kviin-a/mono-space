@@ -14,7 +14,6 @@ const navigation: Array<{
   label: string;
   href: string;
   icon: IconName;
-  badge?: string;
 }> = [
   { label: "Overview", href: "/", icon: "dashboard" },
   { label: "Inventory", href: "/inventory", icon: "inventory_2" },
@@ -23,7 +22,7 @@ const navigation: Array<{
   { label: "Purchases", href: "/purchases", icon: "receipt_long" },
   { label: "Transactions", href: "/transactions", icon: "point_of_sale" },
   { label: "Suppliers", href: "/suppliers", icon: "local_shipping" },
-  { label: "Stock Alerts", href: "/alerts", icon: "warning", badge: "4" },
+  { label: "Stock Alerts", href: "/alerts", icon: "warning" },
   { label: "Reports", href: "/reports", icon: "bar_chart" },
   { label: "AI Assistant", href: "/assistant", icon: "forum" },
   { label: "Settings", href: "/settings", icon: "settings" },
@@ -77,12 +76,12 @@ function activeHref(pathname: string) {
 }
 
 function titleForPath(pathname: string) {
-  if (pathname.startsWith("/inventory/adjustments/")) return "Inventory";
-  if (pathname.startsWith("/ingredients/")) return "Fresh Milk";
+  if (pathname.startsWith("/inventory/adjustments/")) return "Stock adjustment";
+  if (pathname.startsWith("/ingredients/")) return "Ingredient details";
   if (pathname.startsWith("/assistant/runs/")) return "AI Assistant Run View";
   if (pathname.startsWith("/assistant/activity")) return "AI Activity Log";
-  if (pathname.startsWith("/purchases/")) return "Purchase Draft Approval";
-  if (pathname.startsWith("/suppliers/")) return "Dairy Segar Bandung";
+  if (pathname.startsWith("/purchases/")) return "Purchase details";
+  if (pathname.startsWith("/suppliers/")) return "Supplier details";
   if (pathname.startsWith("/transactions/")) return "Transactions";
   return pageTitles[pathname] ?? "Mono Space";
 }
@@ -111,11 +110,6 @@ export function SidebarNavigation() {
               <Icon name={item.icon} />
               {translateAdminText(item.label, locale)}
             </span>
-            {item.badge ? (
-              <span className="rounded-control bg-sidebar-active px-xs py-xs font-mono text-mono-sm tabular-nums text-beige">
-                {item.badge}
-              </span>
-            ) : null}
           </Link>
         );
       })}
@@ -138,18 +132,13 @@ export function SidebarNavigationFallback() {
             <Icon name={item.icon} />
             {translateAdminText(item.label, locale)}
           </span>
-          {item.badge ? (
-            <span className="rounded-control bg-sidebar-active px-xs py-xs font-mono text-mono-sm tabular-nums text-beige">
-              {item.badge}
-            </span>
-          ) : null}
         </Link>
       ))}
     </nav>
   );
 }
 
-export function WorkspaceHeader() {
+export function WorkspaceHeader({ userName }: { userName: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const { locale } = useAdminLanguage();
@@ -190,7 +179,6 @@ export function WorkspaceHeader() {
         </div>
         <div className="flex items-baseline gap-md">
           <h1 className="truncate font-title text-page-title text-text">{title}</h1>
-          <span className="hidden font-mono text-mono-sm text-text-muted sm:inline">24 Dec 2026</span>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-sm">
@@ -218,26 +206,33 @@ export function WorkspaceHeader() {
           className="relative grid size-8 place-items-center rounded-control border border-rule bg-white hover:bg-beige"
         >
           <Icon name="notifications" />
-          <span className="absolute right-[5px] top-[5px] size-1.5 rounded-full bg-critical" />
         </button>
         <AdminLanguageSelect />
-        <span className="grid size-8 place-items-center rounded-control bg-beige font-mono text-mono-sm">RP</span>
-        <span className="hidden text-body-sm sm:block">Raka Pratama</span>
+        <span className="grid size-8 place-items-center rounded-control bg-beige font-mono text-mono-sm">
+          {userName
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((part) => part[0]?.toUpperCase() ?? "")
+            .join("")}
+        </span>
+        <span className="hidden text-body-sm sm:block">{userName}</span>
       </div>
     </header>
   );
 }
 
 export function WorkspaceHeaderFallback() {
+  const { locale } = useAdminLanguage();
+
   return (
     <header className="sticky top-0 z-20 flex min-h-[84px] items-center justify-between gap-md border-b border-rule bg-background px-md py-md sm:px-xl">
       <div className="min-w-0">
         <div className="mb-xs hidden items-center gap-xs font-body text-body-sm text-text-muted sm:flex">
-          <Link href="/">Mono Space</Link><span>/</span><span>Overview</span>
+          <Link href="/">Mono Space</Link><span>/</span><span>{translateAdminText("Overview", locale)}</span>
         </div>
         <div className="flex items-baseline gap-md">
-          <h1 className="truncate font-title text-page-title text-text">Overview</h1>
-          <span className="hidden font-mono text-mono-sm text-text-muted sm:inline">24 Dec 2026</span>
+          <h1 className="truncate font-title text-page-title text-text">{translateAdminText("Overview", locale)}</h1>
         </div>
       </div>
       <span className="hidden h-8 w-[255px] rounded-control border border-rule bg-white md:block" />

@@ -1,35 +1,159 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { AdminTranslatedContent } from "@/components/admin-language";
 import { StatusBadge } from "@/components/inventory-ui";
+import { listIngredients } from "@/services/ingredient.service";
+import { listPurchases } from "@/services/purchase.service";
+import { listSuppliers } from "@/services/supplier.service";
+import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
-export default function SupplierDetailPage() {
-  const purchases = [
-    ["PO-2026-124", "24 Dec 2026", "Fresh Milk 36 L, Fresh Cream 7 L", "Rp1.230.000", "Draft"],
-    ["PO-2026-119", "21 Dec 2026", "Fresh Milk 24 L, Fresh Cream 4 L", "Rp768.000", "Received"],
-    ["PO-2026-114", "17 Dec 2026", "Fresh Milk 24 L", "Rp456.000", "Received"],
-    ["PO-2026-108", "12 Dec 2026", "Fresh Milk 24 L, Fresh Cream 6 L", "Rp924.000", "Received"],
-    ["PO-2026-101", "07 Dec 2026", "Fresh Milk 30 L", "Rp570.000", "Received"],
-  ];
+function formatCurrency(value: string) {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(Number(value));
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(value));
+}
+
+export default async function SupplierDetailPage({
+  params,
+}: PageProps<"/suppliers/[id]">) {
+  await requireWorkspacePageUser();
+  const { id } = await params;
+  const [suppliers, ingredients, purchases] = await Promise.all([
+    listSuppliers(),
+    listIngredients(),
+    listPurchases(),
+  ]);
+  const supplier = suppliers.find((item) => item.id === id);
+  if (!supplier) notFound();
+
+  const suppliedIngredients = ingredients.filter(
+    (item) => item.supplier?.id === supplier.id,
+  );
+  const supplierPurchases = purchases.filter(
+    (item) => item.supplier.id === supplier.id,
+  );
+
   return (
-    <main className="space-y-lg px-md py-lg sm:px-xl">
-      <div className="flex flex-wrap items-end justify-between gap-md border-b border-rule pb-md">
-        <div><Link href="/suppliers" className="mb-xs block text-body-sm text-olive-strong">← Back to Suppliers</Link><div className="flex items-center gap-md"><h2 className="font-title text-page-title">Dairy Segar Bandung</h2><StatusBadge tone="normal">Active</StatusBadge></div></div>
-        <div className="flex gap-sm"><button className="rounded-control border border-rule bg-white px-md py-sm text-label-md">Edit supplier</button><button className="rounded-control bg-olive-strong px-md py-sm text-label-md text-white">New purchase order</button></div>
-      </div>
-      <div className="grid gap-xl lg:grid-cols-[minmax(250px,0.8fr)_minmax(0,1.7fr)]">
-        <section><h2 className="mb-md font-title text-section-title">Contact facts</h2><dl className="divide-y divide-rule border-y border-rule">
-          {[
-            ["Contact person", "Hendra Wijaya"], ["Phone", "+62 812-2041-8890"], ["Email", "orders@dairysegar.id"], ["Address", "Jl. Setiabudi 42, Bandung"], ["Lead time", "1 day"], ["Payment terms", "Net 7 days"], ["Total purchases", "Rp14.820.000"], ["Last delivery", "21 Dec 2026"],
-          ].map(([key, value]) => <div key={key} className="flex justify-between gap-md py-sm text-body-sm"><dt className="text-text-muted">{key}</dt><dd className="text-right">{value}</dd></div>)}
-        </dl></section>
-        <section className="space-y-xl">
-          <div className="space-y-sm"><div className="flex items-baseline justify-between"><h2 className="font-title text-section-title">Ingredients supplied</h2><span className="font-mono text-mono-sm text-text-muted">2 ingredients</span></div>
-            <div className="ledger-scroll"><table className="ledger-table min-w-[650px] text-body-sm"><thead><tr><th>SKU</th><th>Ingredient</th><th className="text-right">Unit price</th><th className="text-right">Current stock</th><th>Status</th></tr></thead><tbody><tr><td className="font-mono text-mono-sm">ING-002</td><td><Link href="/ingredients/ING-002">Fresh Milk</Link></td><td className="text-right font-mono text-mono-sm">Rp19.000 / L</td><td className="text-right font-mono text-mono-sm">8 L</td><td><StatusBadge tone="critical">Critical</StatusBadge></td></tr><tr><td className="font-mono text-mono-sm">ING-006</td><td>Fresh Cream</td><td className="text-right font-mono text-mono-sm">Rp78.000 / L</td><td className="text-right font-mono text-mono-sm">2 L</td><td><StatusBadge tone="critical">Critical</StatusBadge></td></tr></tbody></table></div>
+    <AdminTranslatedContent>
+      <main className="space-y-lg px-md py-lg sm:px-xl">
+        <div className="flex flex-wrap items-end justify-between gap-md border-b border-rule pb-md">
+          <div>
+            <Link href="/suppliers" className="mb-xs block text-body-sm text-olive-strong">
+              ← Back to suppliers
+            </Link>
+            <div className="flex flex-wrap items-center gap-md">
+              <h2 className="font-title text-page-title">{supplier.name}</h2>
+              <StatusBadge tone={supplier.isActive ? "normal" : "low"}>
+                {supplier.isActive ? "Active" : "Paused"}
+              </StatusBadge>
+            </div>
           </div>
-          <div className="space-y-sm"><div className="flex items-baseline justify-between"><h2 className="font-title text-section-title">Purchase history</h2><span className="font-mono text-mono-sm text-text-muted">5 orders</span></div>
-            <div className="ledger-scroll"><table className="ledger-table min-w-[700px] text-body-sm"><thead><tr><th>PO number</th><th>Date</th><th>Items</th><th className="text-right">Total</th><th>Status</th></tr></thead><tbody>{purchases.map((row) => <tr key={row[0]}><td className="font-mono text-mono-sm">{row[0]}</td><td className="font-mono text-mono-sm text-text-muted">{row[1]}</td><td>{row[2]}</td><td className="text-right font-mono text-mono-sm">{row[3]}</td><td><StatusBadge tone={row[4] === "Draft" ? "low" : "normal"}>{row[4]}</StatusBadge></td></tr>)}</tbody></table></div>
-          </div>
+        </div>
+        <section>
+          <h2 className="mb-md font-title text-section-title">Contact details</h2>
+          <dl className="divide-y divide-rule border-y border-rule">
+            {[
+              ["Contact person", supplier.contactPerson],
+              ["Phone", supplier.phone],
+              ["Email", supplier.email],
+              ["Address", supplier.address],
+              ["Notes", supplier.notes],
+            ].map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-md py-sm text-body-sm">
+                <dt className="text-text-muted">{label}</dt>
+                <dd className="text-right">{value || "—"}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
-      </div>
-    </main>
+        <section className="space-y-md">
+          <h2 className="font-title text-section-title">
+            Ingredients supplied ({suppliedIngredients.length})
+          </h2>
+          {suppliedIngredients.length ? (
+            <div className="ledger-scroll">
+              <table className="ledger-table min-w-[650px] text-body-sm">
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Ingredient</th>
+                    <th className="text-right">Unit price</th>
+                    <th className="text-right">Current stock</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {suppliedIngredients.map((item) => (
+                    <tr key={item.id}>
+                      <td className="font-mono text-mono-sm">{item.sku}</td>
+                      <td><Link href={`/ingredients/${item.sku}`}>{item.name}</Link></td>
+                      <td className="text-right font-mono text-mono-sm">
+                        {formatCurrency(item.purchasePrice)} / {item.unit}
+                      </td>
+                      <td className="text-right font-mono text-mono-sm">
+                        {item.inventory?.quantity ?? "0"} {item.unit}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-body-sm text-text-muted">
+              No database ingredients are assigned to this supplier.
+            </p>
+          )}
+        </section>
+        <section className="space-y-md">
+          <h2 className="font-title text-section-title">
+            Purchase history ({supplierPurchases.length})
+          </h2>
+          {supplierPurchases.length ? (
+            <div className="ledger-scroll">
+              <table className="ledger-table min-w-[700px] text-body-sm">
+                <thead>
+                  <tr>
+                    <th>PO number</th>
+                    <th>Date</th>
+                    <th>Items</th>
+                    <th className="text-right">Total</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {supplierPurchases.map((purchase) => (
+                    <tr key={purchase.id}>
+                      <td className="font-mono text-mono-sm">
+                        {purchase.invoiceNumber ?? `PO-${purchase.id}`}
+                      </td>
+                      <td className="font-mono text-mono-sm text-text-muted">
+                        {formatDate(purchase.purchaseDate)}
+                      </td>
+                      <td>{purchase.items.map((item) => item.ingredient.name).join(", ")}</td>
+                      <td className="text-right font-mono text-mono-sm">
+                        {formatCurrency(purchase.subtotal)}
+                      </td>
+                      <td>{purchase.status.replaceAll("_", " ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-body-sm text-text-muted">
+              No purchase history is registered for this supplier.
+            </p>
+          )}
+        </section>
+      </main>
+    </AdminTranslatedContent>
   );
 }

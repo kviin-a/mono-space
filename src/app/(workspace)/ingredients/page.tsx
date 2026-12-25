@@ -1,27 +1,70 @@
 import Link from "next/link";
-import { Icon, PrimaryButton } from "@/components/inventory-ui";
-import { ingredients } from "@/lib/demo-data";
+import { AdminTranslatedContent } from "@/components/admin-language";
+import { listIngredients } from "@/services/ingredient.service";
+import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
-export default function IngredientsPage() {
+function formatCurrency(value: string) {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(Number(value));
+}
+
+export default async function IngredientsPage() {
+  await requireWorkspacePageUser();
+  const ingredients = await listIngredients();
+
   return (
-    <main className="space-y-lg px-md py-lg sm:px-xl">
-      <div className="space-y-sm">
-        <p className="text-body-md text-text-muted">Master catalog of <strong className="text-text">8</strong> active ingredients, minimum thresholds, and default supplier pricing.</p>
-        <div className="grid gap-sm sm:grid-cols-[minmax(0,1fr)_180px_auto]">
-          <input className="field-control" aria-label="Search ingredients" placeholder="⌕  Search ingredients..." />
-          <select className="field-control" aria-label="Category"><option>All categories</option><option>Dairy</option></select>
-          <PrimaryButton><Icon name="add" className="size-4" />Add ingredient</PrimaryButton>
-        </div>
-      </div>
-      <div className="ledger-scroll">
-        <table className="ledger-table min-w-[900px] text-body-sm">
-          <thead><tr><th>SKU</th><th>Name</th><th>Category</th><th>Unit</th><th className="text-right">Minimum</th><th>Default supplier</th><th className="text-right">Purchase price</th><th className="text-right">Actions</th></tr></thead>
-          <tbody>{ingredients.map((item) => <tr key={item.sku}>
-            <td className="font-mono text-mono-sm text-text-muted">{item.sku}</td><td>{item.name}</td><td className="text-text-muted">{item.category}</td><td className="font-mono text-mono-sm">{item.unit}</td><td className="text-right font-mono text-mono-sm">{item.minimum}</td><td>{item.supplier}</td><td className="text-right font-mono text-mono-sm">{item.price}</td><td className="text-right"><Link href={`/ingredients/${item.sku}`} className="mr-sm text-olive-strong">Edit</Link><button className="text-critical">Delete</button></td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-      <div className="flex justify-between font-mono text-mono-sm text-text-muted"><span>8 ingredients in catalog</span><span>Prices exclude PPN</span></div>
-    </main>
+    <AdminTranslatedContent>
+      <main className="space-y-lg px-md py-lg sm:px-xl">
+        <p className="text-body-md text-text-muted">
+          Master catalog from the database:{" "}
+          <strong className="text-text">{ingredients.length}</strong> ingredients.
+        </p>
+        {ingredients.length ? (
+          <div className="ledger-scroll">
+            <table className="ledger-table min-w-[900px] text-body-sm">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Name</th>
+                  <th>Category</th>
+                  <th>Unit</th>
+                  <th className="text-right">Minimum</th>
+                  <th>Default supplier</th>
+                  <th className="text-right">Purchase price</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ingredients.map((item) => (
+                  <tr key={item.id}>
+                    <td className="font-mono text-mono-sm text-text-muted">{item.sku}</td>
+                    <td>
+                      <Link href={`/ingredients/${item.sku}`} className="text-olive-strong hover:underline">
+                        {item.name}
+                      </Link>
+                    </td>
+                    <td className="text-text-muted">{item.category?.name ?? "—"}</td>
+                    <td className="font-mono text-mono-sm">{item.unit}</td>
+                    <td className="text-right font-mono text-mono-sm">{item.minimumStock}</td>
+                    <td>{item.supplier?.name ?? "—"}</td>
+                    <td className="text-right font-mono text-mono-sm">
+                      {formatCurrency(item.purchasePrice)}
+                    </td>
+                    <td>{item.isActive ? "Active" : "Inactive"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="rounded-panel border border-rule bg-white p-lg text-center text-body-sm text-text-muted">
+            No ingredients are registered in the database yet.
+          </p>
+        )}
+      </main>
+    </AdminTranslatedContent>
   );
 }

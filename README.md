@@ -11,8 +11,9 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 - Rekomendasi restock berbasis aturan dengan persetujuan owner.
 - Human-in-the-Loop approval sebelum transaksi permanen.
 - Ringkasan analisis stok melalui Gemini dengan tool baca-saja.
-- Chat uji Gemini untuk mencoba percakapan tanpa mengakses database inventori.
-- Data sintetis untuk pengujian dan demo kompetisi.
+- Chat AI pelanggan dengan balasan Gemini streaming dan rekomendasi dari katalog menu.
+- Endpoint uji Gemini admin yang tidak mengakses database inventori.
+- Tes integrasi memakai fixture sintetis pada database khusus yang terisolasi.
 
 ## Tech Stack
 
@@ -54,7 +55,7 @@ GEMINI_MODEL="gemini-helium"
 
 Jangan commit `.env`. Gunakan `.env.example` sebagai format konfigurasi tanpa kredensial nyata.
 Untuk membuat akun owner saat seed, isi ketiga variabel `OWNER_*` di `.env` dengan nama, email, dan password unik minimal 12 karakter. Akun owner hanya dibuat jika email tersebut belum ada; seeder tidak mengubah password akun existing.
-Untuk analisis Gemini, buat API key di Google AI Studio dan simpan hanya di `.env` lokal pada `GOOGLE_GENERATIVE_AI_API_KEY`. Jangan kirim atau commit key tersebut. Server mengirim ke Gemini hanya data snapshot stok yang diperlukan; Gemini tidak dapat menyetujui atau menerima pembelian. Kuantitas usulan tetap dihitung oleh service deterministik dan memerlukan approval owner.
+Untuk fitur Gemini, buat API key di Google AI Studio dan simpan hanya di `.env` lokal pada `GOOGLE_GENERATIVE_AI_API_KEY`. Jangan kirim atau commit key tersebut. Key ini dipakai untuk analisis stok admin dan chat AI pelanggan. Analisis stok hanya mengirim snapshot stok yang diperlukan; chat pelanggan hanya menggunakan katalog menu statis. Jangan masukkan informasi pribadi ke chat.
 
 ## Getting Started
 
@@ -97,7 +98,16 @@ Untuk analisis Gemini, buat API key di Google AI Studio dan simpan hanya di `.en
    npm run dev
    ```
 
-8. Buka `http://localhost:3000`. Aplikasi sudah memiliki prototype UI; beberapa halaman workspace masih memakai data demo dan belum terhubung ke API.
+8. Buka `http://localhost:3000`. Halaman admin membaca data operasional dari database dan menampilkan empty state jika belum ada record; katalog customer tetap statis.
+
+### Mencoba chat AI pelanggan
+
+1. Pastikan `GOOGLE_GENERATIVE_AI_API_KEY` sudah diisi di `.env`. `GEMINI_MODEL` bersifat opsional; jika tidak diisi, aplikasi memakai `gemini-helium`.
+2. Jalankan aplikasi dengan `npm run dev`, lalu buka [`http://localhost:3000/shop/chat`](http://localhost:3000/shop/chat).
+3. Pilih salah satu saran atau kirim pertanyaan sendiri, misalnya: “Rekomendasikan minuman dingin yang tidak terlalu manis.”
+4. Balasan muncul bertahap saat Gemini mengirim teks. Waktu sampai token pertama tetap bergantung pada respons Gemini dan koneksi internet. Tekan **Hentikan** jika ingin membatalkan generasi; **Chat baru** menghapus percakapan yang tampil.
+
+Chat pelanggan tidak memerlukan sesi admin, tetapi tetap memerlukan koneksi ke Gemini dan memakai kuota API. Asisten hanya mengetahui katalog menu statis; ia tidak dapat memeriksa stok langsung, membuat pesanan, atau mengakses database. Jika muncul pesan konfigurasi AI, periksa API key lalu mulai ulang server. Jika kuota dibatasi, tunggu sebentar sebelum mencoba lagi; jika provider gagal, periksa `GEMINI_MODEL` dan koneksi server.
 
 ## Database Development
 
@@ -159,7 +169,7 @@ Perintah tersebut menerapkan migrasi yang masih tertunda hanya ke database tes, 
 Urutan pekerjaan:
 
 1. Menyelesaikan model dan relasi Prisma.
-2. Membuat migrasi dan seed data sintetis.
+2. Menyiapkan seed kategori referensi dan akun owner opsional.
 3. Membuat service untuk bahan, supplier, stok, transaksi, laporan, dan alert.
 4. Membuat Route Handler API.
 5. Membuat agen analisis stok dan prediksi kebutuhan.
@@ -180,19 +190,17 @@ Folder utama:
 
 Status saat ini:
 
-- **Sudah ada sebagai prototype UI:** layout dan navigasi workspace, dashboard, halaman bahan, supplier, transaksi, peringatan stok, Assistant, serta daftar dan persetujuan pembelian.
-- **Masih berupa data/interaksi demo:** halaman Assistant dan pembelian, termasuk detail persetujuan seperti `/purchases/PO-DRAFT-084/approval`. Angka dan PO yang tampil di sana bukan data langsung dari database; tombol persetujuan belum memanggil API.
-- **Belum selesai:** menghubungkan halaman ke endpoint backend, memfungsikan alur edit/setujui/tolak dan penerimaan barang dari UI, serta menampilkan loading, empty, validasi, dan error state berdasarkan respons API.
+- **Menggunakan database:** dashboard, inventaris, bahan, pemasok, transaksi, pembelian, peringatan stok, laporan, dan katalog menu admin. Halaman daftar dan detail menampilkan empty state jika database belum memiliki record.
+- **Tidak lagi mengisi database dengan data demo:** `npm run prisma:seed` menyiapkan kategori referensi dan akun owner opsional saja. Katalog menu customer tetap statis sesuai kebutuhan UI customer.
+- **Customer:** katalog menu dan keranjang/favorit lokal tetap tersedia; checkout, akun, chat, dan riwayat pesanan tidak aktif sampai backend customer tersedia. Tidak ada pesanan contoh yang ditampilkan.
+- **Belum tersedia sebagai alur database:** pengaturan, riwayat/run Assistant, dan penyesuaian stok. Halaman tersebut tidak lagi menampilkan angka contoh; masing-masing menyatakan bahwa data atau operasinya belum tersedia.
 
 Prioritas perbaikan UI admin untuk handoff:
 
-1. Samakan sumber data dashboard dan halaman review PO. Data demo `PO-DRAFT-084` saat ini berbeda antara halaman: ringkasan berisi Fresh Milk 36 L, Fresh Cream 7 L, Chocolate Powder, dan Caramel Syrup dengan total Rp1.440.000; halaman review berisi Fresh Milk 24 L, Fresh Cream 6 L, Espresso Beans, dan Palm Sugar Syrup dengan total Rp1.291.000.
-2. Tampilkan penanda `Data demo` selama konten belum berasal dari backend. Jangan tampilkan tanggal, notifikasi, akun, atau status statis seolah-olah data live.
-3. Gunakan copy yang berfokus pada operasional, bukan promosi AI. Contoh: `Perhatian stok` dan `Lihat analisis` alih-alih `Proactive agent notice` dan `View trace`.
-4. Pastikan elemen yang tampak seperti kontrol benar-benar berfungsi. Filter `All`, `Needs reorder`, `Normal`, dan pilihan periode grafik harus berupa kontrol interaktif; jika belum berfungsi, tampilkan sebagai label biasa.
-5. Tambahkan navigasi admin untuk layar kecil. Sidebar saat ini tersembunyi di bawah breakpoint `lg` tanpa navigasi pengganti; sediakan menu mobile dan pastikan tabel tetap mudah digunakan.
-6. Perjelas grafik dengan label periode, legenda, dan nilai. Samakan gaya hover, focus keyboard, loading, empty state, dan error state di semua halaman.
-7. Pertahankan animasi yang singkat dan halus serta dukungan `prefers-reduced-motion`; prioritaskan konsistensi dan feedback yang jelas daripada menambah efek dekoratif.
+1. Sambungkan form tambah/edit dan tindakan stok ke endpoint database; jangan simpan perubahan admin hanya di browser.
+2. Lengkapi endpoint untuk penyesuaian stok, edit/nonaktifkan bahan dan pemasok, serta pengaturan yang memang dibutuhkan.
+3. Tambahkan pencatatan riwayat untuk aktivitas dan run Assistant jika halaman tersebut akan dipakai.
+4. Pertahankan empty/loading/error state, navigasi layar kecil, dan aksesibilitas kontrol setelah alur database dilengkapi.
 
 Folder utama:
 
@@ -233,6 +241,7 @@ Endpoint MVP:
 | POST | `/api/auth/login` | Login dan membuat sesi |
 | GET | `/api/auth/me` | Memeriksa sesi aktif |
 | POST | `/api/auth/logout` | Mengakhiri sesi |
+| GET | `/api/dashboard` | Ringkasan inventaris, penjualan, pemakaian, pembelian terbuka, dan transaksi terbaru |
 | GET | `/api/menu-items` | Daftar menu beserta resep bahan |
 | POST | `/api/menu-items` | Tambah menu dan resep bahan |
 | GET | `/api/suppliers` | Daftar supplier |
@@ -244,9 +253,10 @@ Endpoint MVP:
 | GET | `/api/alerts` | Daftar stok rendah |
 | POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi pending |
 | POST | `/api/agent/chat` | Mengirim percakapan uji ke Gemini tanpa akses data inventori |
+| POST | `/api/shop/chat` | Chat Gemini streaming untuk pelanggan, memakai katalog menu statis |
 | POST | `/api/agent/approve` | Mengedit, menyetujui, atau menolak rekomendasi |
 
-Semua endpoint data memerlukan sesi login; hanya endpoint login, pemeriksaan sesi, dan logout yang publik. Cookie sesi bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat production. Pendaftaran publik tidak tersedia. Login memerlukan akun owner yang disiapkan lewat `.env` dan `npm run prisma:seed`.
+Endpoint inventori dan admin memerlukan sesi login. Endpoint chat pelanggan `/api/shop/chat` tidak memerlukan sesi admin; endpoint ini dibatasi 10 pesan per menit per alamat IP pada tiap instance server dan hanya menggunakan katalog menu statis. Endpoint autentikasi untuk login, pemeriksaan sesi, dan logout juga dapat dipanggil tanpa sesi. Cookie sesi bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat production. Pendaftaran publik tidak tersedia. Login memerlukan akun owner yang disiapkan lewat `.env` dan `npm run prisma:seed`.
 
 Request `POST /api/auth/login` menggunakan JSON:
 
@@ -271,11 +281,15 @@ Login mengembalikan cookie sesi selama tujuh hari. Browser mengirim cookie itu o
 
 Balasan ada di `data.message`; UI dapat mengirim riwayat percakapan sebelumnya bersama pesan terbaru.
 
+`POST /api/shop/chat` menerima riwayat `messages` dan `locale` (`en` atau `id`). Berbeda dari respons JSON API lainnya, endpoint ini mengembalikan teks `text/plain` secara streaming agar UI dapat menampilkan potongan balasan saat tersedia. Endpoint memakai katalog menu statis, tidak membaca data stok/database, dan tidak membuat pesanan. Konfigurasi `GOOGLE_GENERATIVE_AI_API_KEY` tetap diperlukan.
+
 `GET /api/alerts` menghitung peringatan dari stok bahan aktif: stok `0` atau kurang berstatus `OUT_OF_STOCK`; stok positif yang sama dengan atau di bawah batas minimum berstatus `LOW_STOCK`. Jika baris inventory belum ada, stok dihitung `0`. Endpoint ini tidak menyimpan alert ke tabel `stock_alerts`.
+
+`GET /api/dashboard` memerlukan sesi login dan mengembalikan ringkasan dari database untuk dashboard admin. Rentang hari kalender memakai zona waktu `Asia/Jakarta`: penjualan harian untuk hari ini dan enam hari sebelumnya, serta rata-rata pemakaian bahan dari pergerakan `SALE_OUT` selama 14 hari. Bahan kritis ditentukan dari estimasi persediaan paling lama dua hari; nilai uang dikirim sebagai string desimal. Endpoint ini hanya membaca data.
 
 `GET /api/transactions` mengembalikan riwayat transaksi terbaru beserta item menu, kuantitas, harga satuan, dan subtotal item.
 
-`POST /api/menu-items` membuat menu beserta resepnya secara atomik. Setiap resep harus berisi minimal satu bahan aktif; `ingredientId` dapat dikirim sebagai string dan `quantity` harus positif dengan maksimal tiga angka desimal. Jalankan `npm run prisma:seed` untuk menambahkan menu demo `DEMO-COFFEE-LATTE` beserta resepnya.
+`POST /api/menu-items` membuat menu beserta resepnya secara atomik. Setiap resep harus berisi minimal satu bahan aktif; `ingredientId` dapat dikirim sebagai string dan `quantity` harus positif dengan maksimal tiga angka desimal. `npm run prisma:seed` hanya menyiapkan kategori referensi dan akun owner opsional; seed tidak membuat bahan, pemasok, menu, transaksi, atau pembelian demo.
 
 `POST /api/purchases` menyimpan pembelian berstatus `DRAFT` dan tidak mengubah stok. Setelah barang benar-benar diterima, panggil `POST /api/purchases/{id}/receive`; status, inventory, dan pergerakan stok `PURCHASE_IN` diperbarui dalam satu transaksi database. Penerimaan hanya dapat dilakukan sekali untuk setiap draft.
 
@@ -292,7 +306,7 @@ Request `POST /api/transactions` menggunakan JSON:
       "quantity": 2
     }
   ],
-  "notes": "Pesanan demo"
+  "notes": "Pesanan pelanggan"
 }
 ```
 
@@ -302,11 +316,11 @@ Request `POST /api/ingredients` menggunakan JSON:
 
 ```json
 {
-  "sku": "DEMO-TEA-MATCHA",
+  "sku": "ING-MATCHA-001",
   "name": "Bubuk Matcha",
   "unit": "kg",
-  "categoryId": "4",
-  "supplierId": "1",
+  "categoryId": null,
+  "supplierId": null,
   "minimumStock": 1.5,
   "purchasePrice": 85000,
   "initialQuantity": 2
@@ -347,7 +361,7 @@ POST /api/transactions
 GET /api/transactions
 ```
 
-Gunakan data sintetis dari seeder untuk demonstrasi. Jangan gunakan data pribadi atau produksi.
+Seeder tidak membuat data operasional. Untuk demonstrasi, masukkan data ke database pengembangan secara manual dan jangan gunakan data pribadi atau produksi.
 
 ## Available Scripts
 

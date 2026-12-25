@@ -84,5 +84,7 @@ runNode([
   "--import",
   "tsx",
   "--test",
+  "--test-concurrency=1",
   "tests/integration/purchase-workflow.test.ts",
+  "tests/integration/dashboard.test.ts",
 ]);

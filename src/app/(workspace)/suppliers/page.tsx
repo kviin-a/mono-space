@@ -1,21 +1,73 @@
 import Link from "next/link";
-import { Icon, PrimaryButton, StatusBadge } from "@/components/inventory-ui";
-import { suppliers } from "@/lib/demo-data";
+import { AdminTranslatedContent } from "@/components/admin-language";
+import { StatusBadge } from "@/components/inventory-ui";
+import { listSuppliers } from "@/services/supplier.service";
+import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
-export default function SuppliersPage() {
+export default async function SuppliersPage() {
+  await requireWorkspacePageUser();
+  const suppliers = await listSuppliers();
+
   return (
-    <main className="space-y-lg px-md py-lg sm:px-xl">
-      <div className="space-y-sm">
-        <div className="grid gap-sm sm:grid-cols-[minmax(0,1fr)_auto]">
-          <input className="field-control" aria-label="Search suppliers" placeholder="⌕  Search suppliers..." />
-          <PrimaryButton><Icon name="add" className="size-4" />Add supplier</PrimaryButton>
+    <AdminTranslatedContent>
+      <main className="space-y-lg px-md py-lg sm:px-xl">
+        <div className="flex flex-wrap items-center justify-between gap-md">
+          <p className="text-body-md text-text-muted">
+            {suppliers.length} suppliers from the database
+          </p>
+          <div className="flex flex-wrap gap-xs">
+            {["All", "Active", "Paused"].map((label, index) => (
+              <button
+                type="button"
+                key={label}
+                className={`rounded-control border border-rule px-sm py-xs text-body-sm ${index === 0 ? "bg-beige" : "bg-white"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-xs">{["All 6", "Active 5", "Paused 1"].map((item, index) => <button key={item} aria-pressed={index === 0} className={`rounded-control border border-rule px-sm py-xs text-body-sm ${index === 0 ? "bg-beige" : "bg-white"}`}>{item}</button>)}</div>
-      </div>
-      <div className="ledger-scroll">
-        <table className="ledger-table min-w-[1020px] text-body-sm"><thead><tr><th>Name</th><th>Contact person</th><th>Phone</th><th>Email</th><th>Address</th><th className="text-right">Total purchases</th><th>Status</th></tr></thead><tbody>{suppliers.map((row) => <tr key={row[0]}><td><Link href="/suppliers/dairy-segar-bandung" className="hover:text-olive-strong">{row[0]}</Link></td><td>{row[1]}</td><td className="font-mono text-mono-sm">{row[2]}</td><td className="text-text-muted">{row[3]}</td><td className="text-text-muted">{row[4]}</td><td className="text-right font-mono text-mono-sm">{row[5]}</td><td><StatusBadge tone={row[6] === "Active" ? "normal" : "low"}>{row[6]}</StatusBadge></td></tr>)}</tbody></table>
-      </div>
-      <div className="flex justify-between font-mono text-mono-sm text-text-muted"><span>6 suppliers, Rp56.250.000 YTD purchases</span><span>Updated 24 Dec 2026</span></div>
-    </main>
+        {suppliers.length ? (
+          <div className="ledger-scroll">
+            <table className="ledger-table min-w-[900px] text-body-sm">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Contact person</th>
+                  <th>Phone</th>
+                  <th>Email</th>
+                  <th>Address</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {suppliers.map((supplier) => (
+                  <tr key={supplier.id}>
+                    <td>
+                      <Link href={`/suppliers/${supplier.id}`} className="hover:text-olive-strong">
+                        {supplier.name}
+                      </Link>
+                    </td>
+                    <td>{supplier.contactPerson ?? "—"}</td>
+                    <td className="font-mono text-mono-sm">{supplier.phone ?? "—"}</td>
+                    <td className="text-text-muted">{supplier.email ?? "—"}</td>
+                    <td className="text-text-muted">{supplier.address ?? "—"}</td>
+                    <td>
+                      <StatusBadge tone={supplier.isActive ? "normal" : "low"}>
+                        {supplier.isActive ? "Active" : "Paused"}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="rounded-panel border border-rule bg-white p-lg text-center text-body-sm text-text-muted">
+            No suppliers are registered in the database yet.
+          </p>
+        )}
+      </main>
+    </AdminTranslatedContent>
   );
 }

@@ -3,7 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  AdminLanguageSelect,
+  AdminTranslatedContent,
+  translateAdminText,
+  useAdminLanguage,
+} from "@/components/admin-language";
 import {
   ProductCard,
   QuantityControl,
@@ -16,10 +22,13 @@ import { useShopStore } from "@/components/shop-store";
 import {
   formatRupiah,
   shopCategories,
-  shopProducts,
 } from "@/lib/shop-data";
 
 const categories = ["All", "Coffee", "Non-coffee", "Tea", "Pastry", "Light meals"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export function ShopHomeScreen() {
   const { products, searchQuery } = useShopStore();
@@ -35,6 +44,7 @@ export function ShopHomeScreen() {
   });
 
   return (
+    <AdminTranslatedContent>
     <main className="flex flex-col gap-xl px-md py-lg sm:px-lg xl:px-xl">
       <section
         aria-label="Featured drink"
@@ -43,13 +53,12 @@ export function ShopHomeScreen() {
         <div className="flex flex-col items-start justify-center gap-md p-lg sm:p-xl">
           <span className="text-label-md text-olive-strong">Mono Space Cafe</span>
           <h1 className="font-title text-page-title text-text">
-            Your coffee, ready when you arrive
+            Discover your next cafe favorite
           </h1>
           <p className="w-full max-w-[448px] text-body-md text-text-muted">
-            Prepared fresh when you place your order for counter pickup or table
-            service.
+            Browse the Mono Space Cafe menu and find your next favorite.
           </p>
-          <ShopButton href="#popular-today">Order now</ShopButton>
+          <ShopButton href="/shop/menu">Browse menu</ShopButton>
         </div>
         <div className="relative min-h-[260px] bg-beige lg:min-h-[320px]">
           <Image
@@ -138,6 +147,7 @@ export function ShopHomeScreen() {
         )}
       </section>
     </main>
+    </AdminTranslatedContent>
   );
 }
 
@@ -160,6 +170,7 @@ export function ShopMenuScreen({ initialCategory }: { initialCategory?: string }
   }, 0);
 
   return (
+    <AdminTranslatedContent>
     <main className="grid gap-lg px-md py-lg sm:px-lg xl:grid-cols-[minmax(0,1fr)_320px]">
       <section className="min-w-0 space-y-md">
         <div className="flex items-baseline justify-between"><h1 className="font-title text-page-title">Menu</h1><span className="font-mono text-mono-sm text-text-muted">{filtered.length} items</span></div>
@@ -184,6 +195,7 @@ export function ShopMenuScreen({ initialCategory }: { initialCategory?: string }
       </aside>
       {cartCount > 0 ? <div className="fixed inset-x-0 bottom-[56px] z-20 flex items-center justify-between border-t border-rule bg-beige px-md py-sm lg:bottom-0 lg:left-[224px] xl:hidden"><span className="text-body-sm">{cartCount} items in cart<br /><strong className="font-mono text-mono-sm">{formatRupiah(cartTotal)}</strong></span><ShopButton href="/shop/cart">View cart</ShopButton></div> : null}
     </main>
+    </AdminTranslatedContent>
   );
 }
 
@@ -201,9 +213,9 @@ export function ShopProductScreen({ slug }: { slug: string }) {
 
   if (!product) {
     if (!isReady) {
-      return <main className="px-md py-2xl"><p className="text-body-md text-text-muted">Loading menu item...</p></main>;
+      return <AdminTranslatedContent><main className="px-md py-2xl"><p className="text-body-md text-text-muted">Loading menu item...</p></main></AdminTranslatedContent>;
     }
-    return <main className="px-md py-2xl"><EmptyState title="Menu item not found" detail="This item may no longer be on the menu." href="/shop/menu" action="Browse menu" /></main>;
+    return <AdminTranslatedContent><main className="px-md py-2xl"><EmptyState title="Menu item not found" detail="This item may no longer be on the menu." href="/shop/menu" action="Browse menu" /></main></AdminTranslatedContent>;
   }
 
   const extra = (size === "Large" ? 6000 : 0) + (milk === "Oat milk" ? 8000 : 0);
@@ -221,6 +233,7 @@ export function ShopProductScreen({ slug }: { slug: string }) {
   );
 
   return (
+    <AdminTranslatedContent>
     <main className="space-y-md px-md py-lg sm:px-lg">
       <Link href="/shop/menu" className="inline-flex items-center gap-sm text-body-sm text-olive-strong"><ShopIcon name="arrow" className="size-4 rotate-180" />Back to Menu</Link>
       <div className="grid items-start gap-lg lg:grid-cols-2">
@@ -259,82 +272,89 @@ export function ShopProductScreen({ slug }: { slug: string }) {
         </section>
       </div>
     </main>
+    </AdminTranslatedContent>
   );
 }
 
 export function ShopCartScreen() {
-  const { cart, products, setCartQuantity } = useShopStore();
-  const [orderType, setOrderType] = useState("Pick up");
-  const [payment, setPayment] = useState("QRIS");
-  const [phone, setPhone] = useState("");
-  const [notice, setNotice] = useState("");
+  const { cart, products, setCartQuantity, clearCart } = useShopStore();
   const lines = cart.flatMap((line) => {
     const product = products.find((item) => item.slug === line.slug);
     return product ? [{ ...line, product, unitPrice: line.unitPrice ?? product.price }] : [];
   });
   const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
 
-  function submitOrder(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!/^\+?\d{10,13}$/.test(phone.replace(/[\s-]/g, ""))) {
-      setNotice("Enter a valid 10-13 digit phone number so we can call your order at the counter.");
-      return;
-    }
-    setNotice("Checkout belum terhubung ke layanan pesanan. Pesanan tidak dikirim atau disimpan.");
-  }
-
   if (lines.length === 0) {
-    return <main className="px-md py-2xl sm:px-lg"><EmptyState title="Your cart is empty" detail="Choose a drink or something fresh from the cafe menu." href="/shop/menu" action="Browse menu" /></main>;
+    return <AdminTranslatedContent><main className="px-md py-2xl sm:px-lg"><EmptyState title="Your cart is empty" detail="Choose a drink or something fresh from the cafe menu." href="/shop/menu" action="Browse menu" /></main></AdminTranslatedContent>;
   }
 
   return (
+    <AdminTranslatedContent>
     <main className="px-md py-lg sm:px-lg">
-      <div className="mb-md flex items-baseline justify-between"><h1 className="font-title text-page-title">Cart &amp; Checkout</h1><Link href="/shop/menu" className="text-label-md text-olive-strong">Add more items</Link></div>
-      {notice ? <p role="alert" className="mb-md rounded-control border border-warning bg-warning-surface p-md text-body-sm text-warning">{notice}</p> : null}
-      <form onSubmit={submitOrder} className="grid grid-cols-1 items-start gap-lg lg:grid-cols-[minmax(0,1.4fr)_308px]">
-        <div className="min-w-0 space-y-md">
-          <ShopSurface><h2 className="mb-md font-title text-section-title">Items</h2><div className="divide-y divide-rule">{lines.map((line) => <div key={`${line.slug}-${line.options ?? ""}`} className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-md py-sm first:pt-0 last:pb-0 sm:grid-cols-[64px_minmax(0,1fr)_200px]">
-            <div className="relative size-16 shrink-0 overflow-hidden rounded-control bg-beige"><Image src={line.product.image} alt="" fill sizes="64px" className="object-cover" /></div>
-            <div className="min-w-0"><h3 className="font-title text-body-md font-semibold">{line.product.name}</h3><p className="text-body-sm text-text-muted">{line.options || "Regular, Iced, Fresh milk"}</p><span className="font-mono text-mono-sm">{formatRupiah(line.unitPrice)} each</span></div>
-            <div className="col-start-2 flex items-center justify-between gap-sm sm:col-start-3">
-              <QuantityControl quantity={line.quantity} onChange={(quantity) => setCartQuantity(line.slug, line.options, quantity)} />
-              <span className="text-right font-mono text-mono-sm">{formatRupiah(line.unitPrice * line.quantity)}</span>
+      <div className="mb-md flex items-baseline justify-between">
+        <h1 className="font-title text-page-title">Your cart</h1>
+        <Link href="/shop/menu" className="text-label-md text-olive-strong">Add more items</Link>
+      </div>
+      <div className="grid grid-cols-1 items-start gap-lg lg:grid-cols-[minmax(0,1.4fr)_308px]">
+        <section className="min-w-0 space-y-md">
+          <ShopSurface>
+            <div className="mb-md flex items-center justify-between gap-sm">
+              <h2 className="font-title text-section-title">Items</h2>
+              <button type="button" onClick={clearCart} className="text-body-sm text-olive-strong hover:underline">Clear cart</button>
             </div>
-          </div>)}</div></ShopSurface>
-
-          <ShopSurface><h2 className="mb-md font-title text-section-title">How would you like your order?</h2><div className="grid grid-cols-2 gap-sm">{["Pick up", "Dine in"].map((type) => <button key={type} type="button" onClick={() => setOrderType(type)} className={`rounded-control border px-md py-sm text-body-sm ${orderType === type ? "border-olive-strong bg-beige" : "border-rule bg-background"}`}>{type}</button>)}</div><label className="mt-md block text-body-sm">{orderType === "Pick up" ? "Pickup time" : "Table"}<select className="field-control mt-xs bg-background"><option>{orderType === "Pick up" ? "Today, 09:15" : "Choose a table"}</option>{orderType === "Pick up" ? <option>Today, 09:30</option> : <option>Table 4</option>}</select></label></ShopSurface>
-
-          <ShopSurface><h2 className="mb-md font-title text-section-title">Contact</h2><div className="grid gap-md sm:grid-cols-2"><label className="text-body-sm">Name<input className="field-control mt-xs bg-background" defaultValue="Alya Rahma" required /></label><label className="text-body-sm">Phone<input className="field-control mt-xs bg-background" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="e.g. 0812 3456 7890" inputMode="tel" required /></label></div></ShopSurface>
-
-          <ShopSurface><h2 className="mb-md font-title text-section-title">Payment</h2><div className="grid gap-sm sm:grid-cols-2">{["QRIS", "Cash at counter"].map((method) => <label key={method} className={`flex cursor-pointer gap-sm rounded-panel border p-md ${payment === method ? "border-olive-strong bg-beige" : "border-rule bg-background"}`}><input type="radio" name="payment" checked={payment === method} onChange={() => setPayment(method)} /><span><span className="block text-body-sm font-semibold">{method}</span><span className="text-body-sm text-text-muted">{method === "QRIS" ? "Pay with any Indonesian e-wallet or banking app." : "Pay directly when you pick up or before seating."}</span></span></label>)}</div></ShopSurface>
-        </div>
-
-        <aside className="sticky top-[84px] hidden rounded-panel border border-rule bg-white p-lg lg:block"><h2 className="font-title text-section-title">Order summary</h2><div className="mt-md flex justify-between border-y border-rule py-md text-body-sm text-text-muted"><span>Subtotal ({lines.reduce((sum, line) => sum + line.quantity, 0)} items)</span><span className="font-mono text-mono-sm text-text">{formatRupiah(total)}</span></div><div className="flex justify-between py-md"><span className="text-body-sm">Total</span><strong className="font-mono text-mono-lg">{formatRupiah(total)}</strong></div><ShopButton type="submit" className="w-full">Place order</ShopButton><p className="mt-sm text-body-sm text-text-muted">Demo interface. Checkout is not connected to a cafe ordering service.</p></aside>
-        <div className="fixed inset-x-0 bottom-[56px] z-20 flex items-center justify-between border-t border-rule bg-white px-md py-sm lg:hidden"><div><span className="block text-body-sm text-text-muted">Total ({lines.reduce((sum, line) => sum + line.quantity, 0)} items)</span><strong className="font-mono text-mono-lg">{formatRupiah(total)}</strong></div><ShopButton type="submit">Place order</ShopButton></div>
-      </form>
+            <div className="divide-y divide-rule">
+              {lines.map((line) => (
+                <div key={`${line.slug}-${line.options ?? ""}`} className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-md py-sm first:pt-0 last:pb-0 sm:grid-cols-[64px_minmax(0,1fr)_200px]">
+                  <div className="relative size-16 shrink-0 overflow-hidden rounded-control bg-beige">
+                    <Image src={line.product.image} alt="" fill sizes="64px" className="object-cover" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-title text-body-md font-semibold">{line.product.name}</h3>
+                    <p className="text-body-sm text-text-muted">{line.options || "Regular, Iced, Fresh milk"}</p>
+                    <span className="font-mono text-mono-sm">{formatRupiah(line.unitPrice)} each</span>
+                  </div>
+                  <div className="col-start-2 flex items-center justify-between gap-sm sm:col-start-3">
+                    <QuantityControl quantity={line.quantity} onChange={(quantity) => setCartQuantity(line.slug, line.options, quantity)} />
+                    <span className="text-right font-mono text-mono-sm">{formatRupiah(line.unitPrice * line.quantity)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </ShopSurface>
+          <p role="status" className="rounded-control border border-rule bg-white p-md text-body-sm text-text-muted">
+            Online ordering is not available yet. Items in this cart are saved only in this browser; no order will be placed.
+          </p>
+        </section>
+        <aside className="rounded-panel border border-rule bg-white p-lg lg:sticky lg:top-[84px]">
+          <h2 className="font-title text-section-title">Order summary</h2>
+          <div className="mt-md flex justify-between border-y border-rule py-md text-body-sm text-text-muted">
+            <span>Subtotal ({lines.reduce((sum, line) => sum + line.quantity, 0)} items)</span>
+            <span className="font-mono text-mono-sm text-text">{formatRupiah(total)}</span>
+          </div>
+          <div className="flex justify-between py-md">
+            <span className="text-body-sm">Total</span>
+            <strong className="font-mono text-mono-lg">{formatRupiah(total)}</strong>
+          </div>
+          <ShopButton disabled className="w-full">Online ordering unavailable</ShopButton>
+        </aside>
+      </div>
     </main>
+    </AdminTranslatedContent>
   );
 }
 
-export function ShopOrderStatusScreen({ orderId }: { orderId: string }) {
-  const items = [
-    { product: shopProducts[0], quantity: 1, options: "Regular, Iced, Normal sugar, Fresh milk" },
-    { product: shopProducts[1], quantity: 1, options: "Regular, Hot, Fresh milk" },
-  ];
+export function ShopOrderStatusScreen() {
   return (
-    <main className="space-y-lg px-md py-lg sm:px-lg">
-      <div className="flex flex-wrap items-center justify-between gap-sm"><div><Link href="/shop/orders" className="text-body-sm text-olive-strong">← Back to My Orders</Link><h1 className="mt-sm font-title text-page-title">Order <span className="font-mono">#MS-{orderId || "2026-0418"}</span></h1><p className="mt-xs text-body-sm text-text-muted">Placed Today, 08:52 · Pickup at 09:15 · Paid via QRIS</p></div><span className="rounded-control bg-olive-strong px-md py-sm text-label-md text-white">Preparing</span></div>
-      <ShopSurface>
-        <div className="flex flex-wrap items-start justify-between gap-md"><div><h2 className="font-title text-section-title">Order progress</h2><p className="mt-xs text-body-md text-text-muted">Our barista is preparing your drinks. Estimated ready at 09:15.</p></div><div className="flex gap-xs rounded-control border border-rule bg-background p-xs text-body-sm"><span className="px-sm py-xs text-text-muted">Received</span><strong className="rounded-control bg-beige px-sm py-xs font-normal">Preparing</strong><span className="px-sm py-xs text-text-muted">Ready</span><span className="px-sm py-xs text-text-muted">Completed</span></div></div>
-        <div className="mt-lg grid gap-sm sm:grid-cols-2 xl:grid-cols-4">
-          {[["✓", "1. Received", "Payment confirmed and sent to the bar.", "08:52"], ["▣", "2. Preparing", "Pulling espresso and steaming milk.", "Current"], ["♧", "3. Ready", "Please collect at the front pickup counter.", "Est. 09:15"], ["◎", "4. Completed", "Picked up by customer.", "--:--"]].map(([icon, title, detail, time], index) => <div key={title} className={`rounded-panel border p-md ${index === 1 ? "border-2 border-olive-strong bg-beige" : "border-rule bg-white"}`}><div className="flex items-center justify-between"><span className={`grid size-8 place-items-center rounded-control ${index < 1 ? "bg-olive text-white" : "border border-rule"}`}>{icon}</span><span className="font-mono text-mono-sm text-text-muted">{time}</span></div><h3 className="mt-sm text-body-sm font-semibold">{title}</h3><p className="mt-xs text-body-sm text-text-muted">{detail}</p></div>)}
-        </div>
-      </ShopSurface>
-      <div className="grid gap-lg lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.9fr)]">
-        <ShopSurface><div className="mb-sm flex justify-between"><h2 className="font-title text-section-title">Items</h2><span className="font-mono text-mono-sm text-text-muted">2 items</span></div><div className="divide-y divide-rule">{items.map(({ product, quantity, options }) => <div key={product.slug} className="flex items-center gap-md py-sm"><div className="relative size-16 overflow-hidden rounded-control bg-beige"><Image src={product.image} alt="" fill sizes="64px" className="object-cover" /></div><div className="flex-1"><h3 className="font-title text-body-md font-semibold">{product.name}</h3><p className="text-body-sm text-text-muted">{options}</p><span className="font-mono text-mono-sm">Qty {quantity} × {formatRupiah(product.price)}</span></div><span className="font-mono text-mono-sm">{formatRupiah(product.price)}</span></div>)}</div><div className="flex justify-between border-t border-rule pt-md"><span>Total · QRIS Paid</span><strong className="font-mono text-mono-lg">Rp58.000</strong></div></ShopSurface>
-        <ShopSurface><h2 className="font-title text-section-title">Pickup counter info</h2><div className="mt-md rounded-panel bg-beige p-md text-body-sm"><strong>Mono Space Bandung Counter</strong><p className="mt-xs">Front Bar – Pick-up Window</p><p>Jl. Cimanuk No. 14, Bandung</p></div><dl className="mt-md divide-y divide-rule text-body-sm"><div className="flex justify-between py-sm"><dt className="text-text-muted">Scheduled pickup</dt><dd className="font-mono">Today, 09:15</dd></div><div className="flex justify-between py-sm"><dt className="text-text-muted">Customer</dt><dd>Alya Rahma</dd></div><div className="flex justify-between py-sm"><dt className="text-text-muted">Phone</dt><dd>0812-3456-7890</dd></div></dl><p className="mt-sm text-body-sm text-text-muted">Preview order only. Live status updates are not connected.</p><ShopButton href="/shop/menu" className="mt-md w-full">Order more</ShopButton></ShopSurface>
-      </div>
-    </main>
+    <AdminTranslatedContent>
+      <main className="px-md py-2xl sm:px-lg">
+        <EmptyState
+          title="Order status unavailable"
+          detail="Online ordering is not available yet, so there are no order records to track."
+          href="/shop/menu"
+          action="Browse menu"
+        />
+      </main>
+    </AdminTranslatedContent>
   );
 }
 
@@ -342,72 +362,424 @@ export function ShopOrdersScreen() {
   const { favorites, isReady, products } = useShopStore();
   const saved = products.filter((product) => favorites.includes(product.slug));
   return (
+    <AdminTranslatedContent>
     <main className="space-y-xl px-md py-lg sm:px-lg">
-      <div className="flex flex-wrap items-end justify-between gap-md"><div><h1 className="font-title text-page-title">My Orders &amp; Favorites</h1><p className="mt-xs text-body-md text-text-muted">Track your active order, reorder past drinks, or manage saved items.</p></div><span className="rounded-control border border-rule bg-white px-md py-sm text-body-sm">Sample order data</span></div>
-      <section className="space-y-md"><div className="flex items-baseline justify-between"><h2 className="font-title text-section-title">My Orders</h2><span className="font-mono text-mono-sm text-text-muted">3 orders</span></div><div className="overflow-hidden rounded-panel border border-rule bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-md border-b border-rule bg-beige p-md"><div><p className="font-mono text-mono-md">#MS-2026-0418 <span className="ml-sm rounded-control bg-olive-strong px-sm py-xs font-sans text-label-md text-white">Preparing</span></p><p className="mt-sm text-body-sm">1 × Palm Sugar Latte, 1 × Cappuccino · Pickup at 09:15</p><p className="mt-xs font-mono text-mono-sm text-text-muted">Today, 08:52 · Rp58.000</p></div><ShopButton href="/shop/orders/2026-0418">Track order</ShopButton></div>
-        {[["#MS-2026-0394", "Completed", "1 × Matcha Latte, 1 × Butter Croissant · Table 4", "21 Dec 2026, 14:20 · Rp57.000"], ["#MS-2026-0361", "Completed", "2 × Palm Sugar Latte · Pickup at counter", "18 Dec 2026, 09:05 · Rp56.000"]].map((order) => <div key={order[0]} className="flex flex-wrap items-center justify-between gap-md border-b border-rule p-md last:border-0"><div><p className="font-mono text-mono-md">{order[0]} <span className="ml-sm rounded-control border border-rule bg-background px-sm py-xs font-sans text-label-md text-text-muted">{order[1]}</span></p><p className="mt-sm text-body-sm">{order[2]}</p><p className="mt-xs font-mono text-mono-sm text-text-muted">{order[3]}</p></div><ShopButton variant="secondary" href="/shop/menu">Order again</ShopButton></div>)}
-      </div></section>
+      <div>
+        <h1 className="font-title text-page-title">My Orders &amp; Favorites</h1>
+        <p className="mt-xs text-body-md text-text-muted">Saved drinks appear below. Order history is not available yet.</p>
+      </div>
+      <section className="space-y-md">
+        <h2 className="font-title text-section-title">My Orders</h2>
+        <p className="rounded-panel border border-rule bg-white p-md text-body-sm text-text-muted">
+          Online ordering is not connected, so there are no orders to display.
+        </p>
+      </section>
       <section id="favorites" className="space-y-md"><div className="flex items-baseline justify-between"><h2 className="font-title text-section-title">Favorites</h2><span className="font-mono text-mono-sm text-text-muted">{saved.length} saved</span></div>
         {saved.length ? <div className="grid gap-md sm:grid-cols-2 xl:grid-cols-3">{saved.map((product) => <ProductCard key={product.slug} product={product} />)}</div> : isReady ? <EmptyState icon="heart" title="No saved items yet" detail="Tap the heart on a menu item to save it here." href="/shop/menu" action="Explore the menu" /> : <p className="text-body-sm text-text-muted">Loading saved items...</p>}
       </section>
     </main>
+    </AdminTranslatedContent>
   );
 }
 
 export function ShopAccountScreen() {
-  const [mode, setMode] = useState<"sign-in" | "create">("sign-in");
-  const [notice, setNotice] = useState("");
   return (
+    <AdminTranslatedContent>
     <main className="flex min-h-screen items-center justify-center px-md py-2xl">
       <section className="w-full max-w-[448px]">
-        <div className="mb-md flex items-center justify-between"><div><h1 className="font-title text-section-title">Mono Space</h1><p className="text-body-sm text-text-muted">Cafe &amp; Roastery · Bandung</p></div><Link href="/shop" className="text-body-sm text-olive-strong">← Back to cafe</Link></div>
+        <div className="mb-md flex items-center justify-between"><div><h1 className="font-title text-section-title">Mono Space</h1><p className="text-body-sm text-text-muted">Cafe &amp; Roastery · Bandung</p></div><div className="flex items-center gap-sm"><AdminLanguageSelect /><Link href="/shop" className="text-body-sm text-olive-strong">← Back to cafe</Link></div></div>
         <div className="rounded-panel border border-rule bg-white p-md sm:p-lg">
-          <div className="mb-lg grid grid-cols-2 rounded-control border border-rule bg-background p-xs">{[["sign-in", "Sign in"], ["create", "Create account"]].map(([id, label]) => <button key={id} type="button" onClick={() => { setMode(id as "sign-in" | "create"); setNotice(""); }} className={`rounded-control py-sm text-body-sm ${mode === id ? "bg-beige" : "text-text-muted"}`}>{label}</button>)}</div>
-          <h2 className="font-title text-page-title">{mode === "sign-in" ? "Welcome back" : "Create account"}</h2>
-          <p className="mt-xs text-body-md text-text-muted">{mode === "sign-in" ? "Sign in to view your orders and saved drinks." : "Save your favorites and keep track of your orders."}</p>
-          {notice ? <p role="alert" className="mt-md rounded-control border border-warning bg-warning-surface p-sm text-body-sm text-warning">{notice}</p> : null}
-          <form onSubmit={(event) => { event.preventDefault(); setNotice("Customer accounts are not connected yet. No account was created or authenticated."); }} className="mt-md space-y-md">
-            {mode === "create" ? <label className="block text-body-sm">Name<input className="field-control mt-xs bg-background" required /></label> : null}
-            <label className="block text-body-sm">Email<input type="email" className="field-control mt-xs bg-background" required /></label>
-            <label className="block text-body-sm">Password<input type="password" className="field-control mt-xs bg-background" required /></label>
-            {mode === "sign-in" ? <label className="flex items-center gap-sm text-body-sm"><input type="checkbox" defaultChecked className="accent-olive-strong" />Keep me signed in on this device</label> : null}
-            <ShopButton type="submit" className="w-full">{mode === "sign-in" ? "Sign in" : "Create account"}</ShopButton>
-          </form>
-          {mode === "sign-in" ? <div className="mt-md border-t border-rule pt-md"><ShopButton href="/shop/menu" variant="secondary" className="w-full">Continue as guest</ShopButton><p className="mt-sm text-center text-body-sm text-text-muted">Order for counter pickup or dine in without creating an account.</p></div> : null}
+          <h2 className="font-title text-page-title">Customer accounts are unavailable</h2>
+          <p className="mt-xs text-body-md text-text-muted">
+            Account sign-in and order history are not connected yet. You can still browse the menu and save favorites in this browser.
+          </p>
+          <ShopButton href="/shop/menu" className="mt-md w-full">Browse menu</ShopButton>
         </div>
       </section>
     </main>
+    </AdminTranslatedContent>
   );
 }
 
 export function ShopChatScreen() {
-  const { addToCart } = useShopStore();
-  const [message, setMessage] = useState("");
-  const [sent, setSent] = useState("");
-  const recommendations = [shopProducts[4], shopProducts[3]];
+  const { locale } = useAdminLanguage();
+  const [messages, setMessages] = useState<
+    { role: "user" | "assistant"; content: string }[]
+  >([]);
+  const [draft, setDraft] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const shouldFocusInputRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
-  function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (message.trim()) {
-      setSent(message.trim());
-      setMessage("");
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (messages.length === 0 && shouldFocusInputRef.current) {
+      inputRef.current?.focus();
+      shouldFocusInputRef.current = false;
+    }
+  }, [messages, isSending]);
+
+  useEffect(
+    () => () => {
+      abortControllerRef.current?.abort();
+    },
+    [],
+  );
+
+  async function sendMessage(content: string) {
+    const trimmedContent = content.trim();
+    if (!trimmedContent || isSending) return;
+
+    const conversation = [...messages, { role: "user" as const, content: trimmedContent }];
+    const controller = new AbortController();
+    let assistantReply = "";
+    abortControllerRef.current = controller;
+    setMessages(conversation);
+    setDraft("");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setIsSending(true);
+
+    try {
+      const requestMessages = conversation.slice(-12);
+      while (
+        requestMessages.length > 1 &&
+        requestMessages.reduce((length, message) => length + message.content.length, 0) >
+          8000
+      ) {
+        requestMessages.shift();
+      }
+      const response = await fetch("/api/shop/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locale, messages: requestMessages }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        let payload: unknown;
+        try {
+          payload = await response.json();
+        } catch {
+          throw new Error(
+            translateAdminText(
+              "The AI assistant could not answer. Try again.",
+              locale,
+            ),
+          );
+        }
+        const apiMessage =
+          isRecord(payload) &&
+          isRecord(payload.error) &&
+          typeof payload.error.message === "string"
+            ? payload.error.message
+            : null;
+        throw new Error(
+          apiMessage ??
+            translateAdminText("The AI assistant could not answer. Try again.", locale),
+        );
+      }
+
+      if (!response.body) {
+        throw new Error(
+          translateAdminText("Could not read the AI response. Try again.", locale),
+        );
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          assistantReply += decoder.decode(value, { stream: true });
+          if (assistantReply) {
+            setMessages([
+              ...conversation,
+              { role: "assistant", content: assistantReply },
+            ]);
+          }
+        }
+        assistantReply += decoder.decode();
+      } finally {
+        reader.releaseLock();
+      }
+
+      const finalReply = assistantReply.trim();
+      if (!finalReply) {
+        throw new Error(
+          translateAdminText("The AI assistant could not answer. Try again.", locale),
+        );
+      }
+      setMessages([...conversation, { role: "assistant", content: finalReply }]);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        setMessages(
+          assistantReply.trim()
+            ? [
+                ...conversation,
+                { role: "assistant", content: assistantReply.trim() },
+              ]
+            : conversation,
+        );
+        setStatusMessage(
+          translateAdminText("Response stopped. You can try again.", locale),
+        );
+        return;
+      }
+
+      setMessages(messages);
+      setDraft(trimmedContent);
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : translateAdminText("The AI assistant could not answer. Try again.", locale),
+      );
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setIsSending(false);
     }
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void sendMessage(draft);
+  }
+
+  function startNewChat() {
+    if (isSending) return;
+    shouldFocusInputRef.current = true;
+    setMessages([]);
+    setDraft("");
+    setErrorMessage(null);
+    setStatusMessage(null);
+  }
+
+  function renderComposer() {
+    return (
+      <form
+        onSubmit={handleSubmit}
+        className="flex w-full min-w-0 items-center gap-sm rounded-xl border border-rule bg-white p-1.5 pl-md shadow-sm transition-colors focus-within:border-olive-strong focus-within:ring-1 focus-within:ring-olive-strong"
+      >
+        <label className="sr-only" htmlFor="shop-chat-message">
+          {translateAdminText("Ask anything you need", locale)}
+        </label>
+        <input
+          ref={inputRef}
+          id="shop-chat-message"
+          type="text"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          maxLength={2000}
+          disabled={isSending}
+          placeholder={translateAdminText("Ask anything you need", locale)}
+          className="h-10 min-w-0 flex-1 border-0 bg-transparent p-0 text-body-md text-text placeholder:text-text-muted focus:outline-none focus:ring-0 disabled:opacity-60"
+        />
+        <button
+          type={isSending ? "button" : "submit"}
+          onClick={
+            isSending ? () => abortControllerRef.current?.abort() : undefined
+          }
+          disabled={!isSending && !draft.trim()}
+          className={`inline-flex h-10 shrink-0 items-center gap-xs rounded-dialog px-md text-label-md text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-olive-strong disabled:cursor-not-allowed disabled:opacity-50 ${
+            isSending ? "bg-critical" : "bg-olive-strong"
+          }`}
+        >
+          <span>
+            {translateAdminText(
+              isSending ? "Stop generating" : "Send",
+              locale,
+            )}
+          </span>
+          {isSending ? (
+            <span aria-hidden="true" className="size-2.5 rounded-sm bg-white" />
+          ) : (
+            <ShopIcon name="arrow" className="size-4 rotate-90" />
+          )}
+        </button>
+      </form>
+    );
+  }
+
+  const suggestedPrompts = [
+    "Cold drink, not too sweet",
+    "Recommend a non-coffee drink",
+    "Something creamy and sweet",
+    "Something under Rp30.000",
+  ];
+
   return (
-    <main className="flex min-h-[calc(100vh-72px)] flex-col px-md sm:px-lg">
-      <div className="border-b border-rule py-sm"><h1 className="font-title text-section-title">Chat to order</h1><p className="text-body-sm text-text-muted">Menu &amp; live counter stock</p></div>
-      <section className="flex flex-1 flex-col gap-md py-lg">
-        {sent ? <><p className="ml-auto max-w-[80%] rounded-panel bg-beige px-md py-sm text-body-md">{sent}</p><div className="max-w-2xl border-l-2 border-rule pl-md text-body-sm text-text-muted"><p className="font-mono text-mono-sm">Menu lookup · stock lookup</p><p className="mt-sm text-text">Demo assistant: here are two menu suggestions. Chat ordering is not connected to an AI or live inventory service.</p></div></> : <div className="self-end rounded-panel bg-beige px-md py-sm text-body-md">Something cold, not too sweet, under Rp30.000</div>}
-        <p className="text-body-md">{sent ? "Available options based on the sample menu:" : "Here are two cold options in stock under Rp30.000 that are light on sweetness:"}</p>
-        <div className="grid gap-sm sm:max-w-2xl">{recommendations.map((product) => <div key={product.slug} className="flex items-center gap-md rounded-panel border border-rule bg-white p-sm"><div className="relative size-16 shrink-0 overflow-hidden rounded-control bg-beige"><Image src={product.image} alt="" fill sizes="64px" className="object-cover" /></div><div className="min-w-0 flex-1"><p className="font-title text-body-sm font-semibold">{product.name === "Oolong Brew" ? "Iced Oolong Brew" : "Iced Chocolate (Less sugar)"}</p><p className="text-body-sm text-text-muted">{product.shortDescription}</p><p className="font-mono text-mono-sm">{formatRupiah(product.price)}</p></div><ShopButton onClick={() => addToCart(product.slug)} className="min-h-10 px-sm">Add</ShopButton></div>)}</div>
-      </section>
-      <div className="sticky bottom-[56px] border-t border-rule bg-background py-sm">
-        <div className="mb-sm flex gap-xs overflow-x-auto">{["Cold, under Rp30.000", "2 lattes & croissant", "Request refund"].map((prompt) => <button key={prompt} type="button" onClick={() => setSent(prompt)} className="shrink-0 rounded-control border border-rule bg-white px-sm py-sm text-body-sm">{prompt}</button>)}</div>
-        <form onSubmit={sendMessage} className="flex gap-sm"><input value={message} onChange={(event) => setMessage(event.target.value)} className="field-control min-h-11" placeholder="Ask for a drink or place an order..." /><ShopButton type="submit">Send</ShopButton></form>
-      </div>
-    </main>
+    <AdminTranslatedContent>
+      <main className="flex h-[calc(100dvh-250px)] min-h-[360px] flex-col bg-background sm:h-[calc(100dvh-194px)] sm:min-h-0 lg:h-[calc(100dvh-72px)]">
+        <header className="flex shrink-0 items-center justify-between gap-md border-b border-rule px-md py-md sm:px-xl">
+          <div>
+            <h1 className="font-title text-section-title text-text">
+              {translateAdminText("Ask AI about our menu", locale)}
+            </h1>
+            <p className="mt-xs text-body-sm text-text-muted">
+              {translateAdminText("Menu recommendations from our catalog", locale)}
+            </p>
+          </div>
+          <ShopButton
+            variant="secondary"
+            disabled={isSending}
+            onClick={startNewChat}
+            className="shrink-0"
+          >
+            <ShopIcon name="plus" className="size-4" />
+            {translateAdminText("New chat", locale)}
+          </ShopButton>
+        </header>
+
+        <div className="mx-auto flex min-h-0 w-full max-w-[720px] flex-1 flex-col">
+          <div
+            role="log"
+            aria-label={translateAdminText("Chat messages", locale)}
+            aria-live="polite"
+            className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto px-md py-lg sm:px-lg"
+          >
+            {messages.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-lg py-xl text-center">
+                <div className="flex max-w-[520px] flex-col items-center gap-sm">
+                  <span className="mb-xs flex size-14 items-center justify-center rounded-panel border border-rule bg-white text-olive-strong shadow-sm">
+                    <ShopIcon name="chat" className="size-7" />
+                  </span>
+                  <h2 className="font-title text-page-title tracking-tight text-text">
+                    {translateAdminText("How can I help you today?", locale)}
+                  </h2>
+                  <p className="w-full text-body-md text-text-muted">
+                    {translateAdminText(
+                      "Tell me what you're looking for, and I'll suggest something from the menu.",
+                      locale,
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex w-full min-w-0 max-w-[600px] flex-col items-center gap-md">
+                  {renderComposer()}
+
+                  {errorMessage && (
+                    <p role="alert" className="w-full text-left text-body-sm text-critical">
+                      {errorMessage}
+                    </p>
+                  )}
+
+                  <div className="flex w-full min-w-0 flex-wrap items-center justify-center gap-xs">
+                    {suggestedPrompts.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        disabled={isSending}
+                        onClick={() =>
+                          void sendMessage(translateAdminText(prompt, locale))
+                        }
+                        className="inline-flex items-center rounded-dialog border border-rule bg-white px-sm py-xs text-body-sm text-text transition-colors hover:bg-beige disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {translateAdminText(prompt, locale)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="w-full text-center text-body-sm text-text-muted">
+                    {translateAdminText(
+                      "AI uses the menu catalog only. It cannot check live stock or place orders.",
+                      locale,
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
+                {messages.map((message, index) => (
+                  <div
+                    key={`${message.role}-${index}`}
+                    className={`flex ${
+                      message.role === "user" ? "justify-end" : "justify-start"
+                    }`}
+                  >
+                    <div
+                      className={`max-w-[85%] rounded-xl px-md py-sm ${
+                        message.role === "user"
+                          ? "bg-beige text-text"
+                          : "border border-rule bg-white text-text"
+                      }`}
+                    >
+                      <p className="mb-1 text-body-sm font-semibold text-text-muted">
+                        {translateAdminText(
+                          message.role === "user" ? "You" : "Mono Space AI",
+                          locale,
+                        )}
+                      </p>
+                      <p className="whitespace-pre-wrap text-body-md">
+                        {message.content}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+                {isSending && messages[messages.length - 1]?.role === "user" && (
+                  <div className="flex justify-start">
+                    <div
+                      role="status"
+                      className="inline-flex items-center gap-sm rounded-xl border border-rule bg-white px-md py-sm text-body-sm text-text-muted"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-2 animate-pulse rounded-full bg-olive-strong"
+                      />
+                      {translateAdminText("AI is replying...", locale)}
+                    </div>
+                  </div>
+                )}
+                {statusMessage && (
+                  <p role="status" className="text-body-sm text-text-muted">
+                    {statusMessage}
+                  </p>
+                )}
+                {errorMessage && (
+                  <p role="alert" className="text-body-sm text-critical">
+                    {errorMessage}
+                  </p>
+                )}
+                <div ref={messagesEndRef} />
+              </>
+            )}
+          </div>
+
+          {messages.length > 0 && (
+            <div className="shrink-0 border-t border-rule bg-background px-md py-md sm:px-lg">
+              <div className="mb-sm flex flex-wrap gap-xs">
+                {suggestedPrompts.slice(0, 3).map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    disabled={isSending}
+                    onClick={() =>
+                      void sendMessage(translateAdminText(prompt, locale))
+                    }
+                    className="rounded-dialog border border-rule bg-white px-sm py-xs text-body-sm text-text transition-colors hover:bg-beige disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {translateAdminText(prompt, locale)}
+                  </button>
+                ))}
+              </div>
+              {renderComposer()}
+              <p className="mt-sm text-body-sm text-text-muted">
+                {translateAdminText(
+                  "AI uses the menu catalog only. It cannot check live stock or place orders.",
+                  locale,
+                )}
+              </p>
+            </div>
+          )}
+        </div>
+      </main>
+    </AdminTranslatedContent>
   );
 }
 
@@ -424,6 +796,10 @@ function EmptyState({
   href: string;
   action: string;
 }) {
-  return <div className="mx-auto w-full max-w-[448px] rounded-panel border border-rule bg-white px-lg py-2xl text-center"><span className="mx-auto grid size-14 place-items-center rounded-full bg-beige"><ShopIcon name={icon} className={`size-7 ${icon === "heart" ? "text-critical" : "text-text-muted"}`} /></span><h2 className="mt-md font-title text-section-title">{title}</h2><p className="mt-xs text-body-sm text-text-muted">{detail}</p><ShopButton href={href} className="mt-md">{action}</ShopButton></div>;
+  return (
+    <AdminTranslatedContent>
+      <div className="mx-auto w-full max-w-[448px] rounded-panel border border-rule bg-white px-lg py-2xl text-center"><span className="mx-auto grid size-14 place-items-center rounded-full bg-beige"><ShopIcon name={icon} className={`size-7 ${icon === "heart" ? "text-critical" : "text-text-muted"}`} /></span><h2 className="mt-md font-title text-section-title">{title}</h2><p className="mt-xs text-body-sm text-text-muted">{detail}</p><ShopButton href={href} className="mt-md">{action}</ShopButton></div>
+    </AdminTranslatedContent>
+  );
 }
 

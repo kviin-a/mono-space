@@ -1,5 +1,11 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
+import {
+  AdminLanguageSelect,
+  AdminTranslatedContent,
+} from "@/components/admin-language";
 import { ShopCartCount } from "@/components/shop-cart-count";
 import { ShopStoreProvider } from "@/components/shop-store";
 import { ShopIcon, ShopSearch } from "@/components/shop-ui";
@@ -7,7 +13,7 @@ import { ShopIcon, ShopSearch } from "@/components/shop-ui";
 const navItems = [
   { href: "/shop", label: "Home", icon: "home" as const },
   { href: "/shop/menu", label: "Menu", icon: "menu" as const },
-  { href: "/shop/chat", label: "Ask AI", icon: "chat" as const },
+  { href: "/shop/chat", label: "Chat", icon: "chat" as const },
   { href: "/shop/orders", label: "My Orders", icon: "receipt" as const },
   { href: "/shop/orders#favorites", label: "Favorites", icon: "heart" as const },
   { href: "/account", label: "Profile", icon: "person" as const },
@@ -16,6 +22,7 @@ const navItems = [
 export function ShopShell({ children }: { children: ReactNode }) {
   return (
     <ShopStoreProvider>
+      <AdminTranslatedContent>
       <div className="min-h-screen w-full min-w-0 bg-background text-text">
         <aside className="fixed inset-y-0 left-0 z-20 hidden w-[224px] flex-col border-r border-rule bg-white lg:flex">
           <Link href="/shop" className="border-b border-rule px-lg py-lg">
@@ -44,15 +51,15 @@ export function ShopShell({ children }: { children: ReactNode }) {
             </Link>
             <ShopSearch className="h-10 w-full max-w-[320px]" />
             <div className="ml-auto flex items-center gap-sm">
-              <label className="hidden items-center gap-xs rounded-control border border-rule bg-white px-sm py-sm text-body-sm sm:flex">
-                <select className="bg-transparent outline-none" aria-label="Order type"><option>Pickup at counter</option><option>Dine in</option></select>
-              </label>
+              <AdminLanguageSelect />
               <Link href="/shop/cart" data-cart-target aria-label="Shopping cart" className="inline-flex items-center gap-sm rounded-control border border-rule bg-white px-sm py-sm text-body-sm">
                 <ShopIcon name="bag" /> <span className="hidden sm:inline">Cart</span> <ShopCartCount />
               </Link>
-              <Link href="/account" className="hidden items-center gap-sm border-l border-rule pl-sm text-body-sm sm:flex">
-                <span className="grid size-8 place-items-center rounded-control bg-beige font-mono text-mono-sm">AR</span>
-                <span className="hidden sm:inline">Alya Rahma</span>
+            <Link href="/account" aria-label="Account" className="hidden items-center gap-sm border-l border-rule pl-sm text-body-sm sm:flex">
+              <span className="grid size-8 place-items-center rounded-control bg-beige">
+                <ShopIcon name="person" />
+              </span>
+              <span className="hidden sm:inline">Account</span>
               </Link>
             </div>
           </header>
@@ -68,6 +75,7 @@ export function ShopShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
       </div>
+      </AdminTranslatedContent>
     </ShopStoreProvider>
   );
 }

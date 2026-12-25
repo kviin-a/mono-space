@@ -2,7 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { DaysOfCover } from "@/components/inventory-ui";
+import {
+  AdminLanguageSelect,
+  AdminTranslatedContent,
+} from "@/components/admin-language";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -44,18 +47,22 @@ export default function LoginPage() {
   }
 
   return (
+    <AdminTranslatedContent>
     <main className="grid min-h-screen bg-background lg:grid-cols-2">
       <section className="relative flex min-h-[360px] flex-col justify-between bg-sidebar px-lg py-lg text-beige sm:px-2xl">
         <div><h1 className="font-title text-section-title">Mono Space</h1><p className="mt-xs text-body-sm text-sidebar-muted">Smart Inventory. Better Decisions.</p></div>
-        <div className="my-xl w-full max-w-[420px] rounded-panel border border-white/15 bg-white/5 p-lg">
-          <div className="flex items-center justify-between border-b border-white/15 pb-sm text-body-sm"><span>Days of cover</span><span className="font-mono text-mono-sm text-sidebar-muted">24 Dec 2026</span></div>
-          <div className="mt-sm divide-y divide-white/10">
-            {[["Fresh Milk", "1.3", "critical"], ["Chocolate Powder", "4.0", "low"], ["Arabica Coffee Beans", "6.7", "normal"]].map(([name, days, tone]) => <div key={name} className="flex items-center justify-between py-sm text-body-sm"><span>{name}</span><DaysOfCover days={days} tone={tone as "critical" | "low" | "normal"} compact /></div>)}
-          </div>
+        <div className="my-xl max-w-[420px]">
+          <p className="font-title text-section-title">Inventory and operations workspace</p>
+          <p className="mt-sm max-w-[360px] text-body-md text-sidebar-muted">
+            Sign in to review stock, purchases, suppliers, and sales recorded in your database.
+          </p>
         </div>
-        <p className="font-mono text-mono-sm text-sidebar-muted">Internal stock ledger / Bandung</p>
+        <p className="font-mono text-mono-sm text-sidebar-muted">Internal workspace</p>
       </section>
-      <section className="flex items-center justify-center px-lg py-2xl sm:px-2xl">
+      <section className="relative flex items-center justify-center px-lg py-2xl sm:px-2xl">
+        <div className="absolute right-md top-md sm:right-lg">
+          <AdminLanguageSelect />
+        </div>
         <div className="w-full max-w-[380px]">
           <h2 className="font-title text-page-title">Welcome back</h2>
           <p className="mt-xs text-body-md text-text-muted">Sign in to review stock levels and purchase drafts.</p>
@@ -69,5 +76,6 @@ export default function LoginPage() {
         </div>
       </section>
     </main>
+    </AdminTranslatedContent>
   );
 }

@@ -1,5 +1,8 @@
+"use client";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { translateAdminText, useAdminLanguage } from "@/components/admin-language";
 
 export type IconName =
   | "dashboard"
@@ -117,13 +120,20 @@ export function DaysOfCover({
   days,
   tone = "normal",
   compact = false,
+  label = "days",
 }: {
   days: string;
   tone?: StatusTone;
   compact?: boolean;
+  label?: string;
 }) {
+  const { locale } = useAdminLanguage();
   const value = Number.parseFloat(days);
   const width = `${Math.max(8, Math.min(100, (value / 12) * 100))}%`;
+  const formattedDays = new Intl.NumberFormat(
+    locale === "id" ? "id-ID" : "en-US",
+    { maximumFractionDigits: 2 },
+  ).format(value);
 
   return (
     <span className={`inline-flex items-center gap-sm ${compact ? "" : "min-w-[130px]"}`}>
@@ -143,7 +153,7 @@ export function DaysOfCover({
               : "text-text"
         }`}
       >
-        {days} days
+        {formattedDays} {translateAdminText(label, locale)}
       </span>
     </span>
   );

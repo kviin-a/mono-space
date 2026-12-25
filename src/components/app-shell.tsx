@@ -6,17 +6,25 @@ import {
   WorkspaceHeaderFallback,
   WorkspaceHeader,
 } from "@/components/workspace-chrome";
-import { AdminLanguageProvider } from "@/components/admin-language";
+import { AdminTranslatedText } from "@/components/admin-language";
 import { AdminInteractions } from "@/components/admin-interactions";
+import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
 type AppShellProps = {
   children: ReactNode;
 };
 
-export function AppShell({ children }: AppShellProps) {
+export async function AppShell({ children }: AppShellProps) {
+  const user = await requireWorkspacePageUser();
+  const initials = user.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+
   return (
-    <AdminLanguageProvider>
-      <div className="min-h-screen bg-background text-text">
+    <div className="min-h-screen bg-background text-text">
         <aside className="fixed inset-y-0 left-0 z-30 hidden w-[232px] shrink-0 flex-col justify-between border-r border-rule/15 bg-sidebar text-beige lg:flex">
           <div>
             <Link
@@ -26,9 +34,10 @@ export function AppShell({ children }: AppShellProps) {
               <span className="block font-title text-section-title tracking-tight">
                 Mono Space
               </span>
-              <span className="mt-xs block font-body text-body-sm text-sidebar-muted">
-                Smart Inventory. Better Decisions.
-              </span>
+              <AdminTranslatedText
+                text="Smart Inventory. Better Decisions."
+                className="mt-xs block font-body text-body-sm text-sidebar-muted"
+              />
             </Link>
             <Suspense fallback={<SidebarNavigationFallback />}>
               <SidebarNavigation />
@@ -36,28 +45,36 @@ export function AppShell({ children }: AppShellProps) {
           </div>
           <div className="flex items-center gap-sm border-t border-sidebar-active px-lg py-md">
             <span className="grid size-8 place-items-center rounded-control bg-sidebar-active font-mono text-mono-sm">
-              RP
+              {initials}
             </span>
             <span className="min-w-0">
-              <span className="block text-body-sm text-beige">
-                Raka Pratama
-              </span>
-              <span className="block text-body-sm text-sidebar-muted">
-                Cafe Owner
-              </span>
+              <span className="block text-body-sm text-beige">{user.name}</span>
+              <AdminTranslatedText
+            text={user.role === "OWNER" ? "Cafe Owner" : "Staff"}
+                className="block text-body-sm text-sidebar-muted"
+              />
             </span>
           </div>
         </aside>
 
         <div className="min-h-screen lg:ml-[232px]">
           <Suspense fallback={<WorkspaceHeaderFallback />}>
-            <WorkspaceHeader />
+            <WorkspaceHeader userName={user.name} />
           </Suspense>
-          <Suspense fallback={children}>
+          <Suspense
+            fallback={
+              <main
+                aria-busy="true"
+                className="space-y-md px-md py-lg sm:px-xl"
+              >
+                <div className="h-8 w-40 animate-pulse rounded-control bg-beige" />
+                <div className="h-40 animate-pulse rounded-panel bg-white" />
+              </main>
+            }
+          >
             <AdminInteractions>{children}</AdminInteractions>
           </Suspense>
         </div>
-      </div>
-    </AdminLanguageProvider>
+    </div>
   );
 }

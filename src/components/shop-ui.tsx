@@ -3,6 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { MouseEvent, ReactNode } from "react";
+import {
+  AdminTranslatedContent,
+  translateAdminText,
+  useAdminLanguage,
+} from "@/components/admin-language";
 import { ShopProduct, formatRupiah } from "@/lib/shop-data";
 import { useShopStore } from "@/components/shop-store";
 
@@ -58,6 +63,7 @@ export function ShopIcon({
 
 export function ShopSearch({ className = "" }: { className?: string }) {
   const { searchQuery, setSearchQuery } = useShopStore();
+  const { locale } = useAdminLanguage();
 
   return (
     <label className={`relative ${className}`}>
@@ -69,8 +75,8 @@ export function ShopSearch({ className = "" }: { className?: string }) {
         type="search"
         value={searchQuery}
         onChange={(event) => setSearchQuery(event.target.value)}
-        placeholder="Search menu..."
-        aria-label="Search menu"
+        placeholder={translateAdminText("Search menu...", locale)}
+        aria-label={translateAdminText("Search menu", locale)}
         className="h-10 w-full rounded-dialog border border-rule bg-white pl-xl pr-md text-body-md text-text placeholder:text-text-muted focus:border-olive-strong focus:outline-none focus:ring-1 focus:ring-olive-strong"
       />
     </label>
@@ -115,9 +121,11 @@ export function ProductCard({
 }) {
   const { addToCart, animateCartAdd, favorites, toggleFavorite } =
     useShopStore();
+  const { locale } = useAdminLanguage();
   const favorite = favorites.includes(product.slug);
 
   return (
+    <AdminTranslatedContent>
     <article className={`overflow-hidden rounded-panel border border-rule bg-white ${compact ? "flex items-center gap-md p-sm" : ""}`}>
       <Link
         href={`/shop/menu/${product.slug}`}
@@ -152,14 +160,15 @@ export function ProductCard({
               }}
               className={compact ? "min-h-9 px-sm" : ""}
             >
-              Add
+              {translateAdminText("Add", locale)}
             </ShopButton>
           ) : (
-            <span className="rounded-control bg-beige px-sm py-sm text-body-sm text-text-muted">Sold out</span>
+            <span className="rounded-control bg-beige px-sm py-sm text-body-sm text-text-muted">{translateAdminText("Sold out", locale)}</span>
           )}
         </div>
       </div>
     </article>
+    </AdminTranslatedContent>
   );
 }
 
@@ -170,11 +179,12 @@ export function QuantityControl({
   quantity: number;
   onChange: (next: number) => void;
 }) {
+  const { locale } = useAdminLanguage();
   return (
     <div className="inline-flex h-10 items-center gap-md rounded-control border border-rule bg-background px-sm">
-      <button type="button" aria-label="Decrease quantity" onClick={() => onChange(quantity - 1)}><ShopIcon name="minus" className="size-4" /></button>
+      <button type="button" aria-label={translateAdminText("Decrease quantity", locale)} onClick={() => onChange(quantity - 1)}><ShopIcon name="minus" className="size-4" /></button>
       <span className="min-w-4 text-center font-mono text-mono-sm">{quantity}</span>
-      <button type="button" aria-label="Increase quantity" onClick={() => onChange(quantity + 1)}><ShopIcon name="plus" className="size-4" /></button>
+      <button type="button" aria-label={translateAdminText("Increase quantity", locale)} onClick={() => onChange(quantity + 1)}><ShopIcon name="plus" className="size-4" /></button>
     </div>
   );
 }
