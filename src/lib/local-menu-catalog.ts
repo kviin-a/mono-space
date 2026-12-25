@@ -1,4 +1,4 @@
-import type { ShopProduct } from "@/lib/shop-data";
+import type { ShopProduct } from "./shop-data";
 
 export const localMenuCatalogStorageKey = "mono-space-local-menu-catalog";
 
