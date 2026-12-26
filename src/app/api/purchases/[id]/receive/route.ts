@@ -15,8 +15,16 @@ export async function POST(
   request: Request,
   context: RouteContext<"/api/purchases/[id]/receive">,
 ) {
-  const auth = await requireAuthenticatedUser(request);
-  if ("response" in auth) return auth.response;
+const auth = await requireAuthenticatedUser(request);
+if ("response" in auth) return auth.response;
+
+if (auth.user.role !== "OWNER") {
+  return errorResponse(
+    403,
+    "FORBIDDEN",
+    "Hanya owner yang dapat menerima pembelian",
+  );
+}
 
   const { id } = await context.params;
 
