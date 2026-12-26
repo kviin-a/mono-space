@@ -1,3 +1,4 @@
+
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
@@ -18,28 +19,6 @@ export type AuthResult =
   | { user: AuthenticatedUser }
   | { response: Response };
 
-export function getRequestOrigin(request: Request): string {
-  const forwardedProto = request.headers.get("x-forwarded-proto");
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const host = request.headers.get("host");
-
-  const protocol =
-    forwardedProto?.split(",")[0].trim() ||
-    new URL(request.url).protocol.replace(":", "");
-  const hostname =
-    forwardedHost?.split(",")[0].trim() || host || new URL(request.url).host;
-
-  try {
-    return new URL(`${protocol}://${hostname}`).origin;
-  } catch {
-    return new URL(request.url).origin;
-  }
-}
-
-function hashSessionToken(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 function authError(status: number, code: string, message: string) {
   return Response.json(
     { success: false, error: { code, message } },
@@ -48,7 +27,121 @@ function authError(status: number, code: string, message: string) {
 }
 
 export function unauthorizedResponse() {
-  return authError(401, "UNAUTHORIZED", "Silakan login untuk melanjutkan");
+  return authError(
+    401,
+    "UNAUTHORIZED",
+    "Silakan login untuk melanjutkan",
+  );
+}
+
+function getConfiguredOrigin(): string | null {
+  const configuredOrigin = process.env.APP_ORIGIN?.trim();
+
+  if (!configuredOrigin) {
+    return null;
+  }
+
+  try {
+    const url = new URL(configuredOrigin);
+
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash
+    ) {
+      return null;
+    }
+
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validasi Origin untuk semua request yang mengubah data.
+ * APP_ORIGIN merupakan sumber konfigurasi utama.
+ */
+export function validateRequestOrigin(request: Request): Response | null {
+  const expectedOrigin = getConfiguredOrigin();
+
+  if (!expectedOrigin) {
+    console.error("APP_ORIGIN is missing or invalid.");
+
+    return authError(
+      500,
+      "ORIGIN_CONFIGURATION_ERROR",
+      "Konfigurasi keamanan server belum benar",
+    );
+  }
+
+  const fetchSite = request.headers.get("sec-fetch-site");
+
+  if (fetchSite?.toLowerCase() === "cross-site") {
+    return authError(
+      403,
+      "INVALID_ORIGIN",
+      "Permintaan lintas origin tidak diizinkan",
+    );
+  }
+
+  const origin = request.headers.get("origin");
+
+  if (origin !== null) {
+    try {
+      if (new URL(origin).origin !== expectedOrigin) {
+        return authError(
+          403,
+          "INVALID_ORIGIN",
+          "Permintaan lintas origin tidak diizinkan",
+        );
+      }
+
+      return null;
+    } catch {
+      return authError(
+        403,
+        "INVALID_ORIGIN",
+        "Origin tidak valid",
+      );
+    }
+  }
+
+  // Jika Origin tidak tersedia, gunakan Referer sebagai fallback.
+  const referer = request.headers.get("referer");
+
+  if (referer) {
+    try {
+      if (new URL(referer).origin !== expectedOrigin) {
+        return authError(
+          403,
+          "INVALID_ORIGIN",
+          "Permintaan lintas origin tidak diizinkan",
+        );
+      }
+
+      return null;
+    } catch {
+      return authError(
+        403,
+        "INVALID_ORIGIN",
+        "Referer tidak valid",
+      );
+    }
+  }
+
+  return authError(
+    403,
+    "MISSING_ORIGIN",
+    "Origin atau Referer wajib tersedia",
+  );
+}
+
+function hashSessionToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
 }
 
 export async function createLoginSession(userId: bigint) {
@@ -64,6 +157,7 @@ export async function createLoginSession(userId: bigint) {
   });
 
   const cookieStore = await cookies();
+
   cookieStore.set(sessionCookieName, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -79,7 +173,9 @@ export async function destroyLoginSession() {
 
   if (token && sessionTokenPattern.test(token)) {
     await prisma.user_sessions.deleteMany({
-      where: { token_hash: hashSessionToken(token) },
+      where: {
+        token_hash: hashSessionToken(token),
+      },
     });
   }
 
@@ -89,25 +185,12 @@ export async function destroyLoginSession() {
 export async function requireAuthenticatedUser(
   request?: Request,
 ): Promise<AuthResult> {
+  // Jika request diberikan, validasi Origin terlebih dahulu.
   if (request) {
-    const origin = request.headers.get("origin");
+    const originError = validateRequestOrigin(request);
 
-    if (origin) {
-      try {
-        if (new URL(origin).origin !== getRequestOrigin(request)) {
-          return {
-            response: authError(
-              403,
-              "INVALID_ORIGIN",
-              "Permintaan lintas origin tidak diizinkan",
-            ),
-          };
-        }
-      } catch {
-        return {
-          response: authError(403, "INVALID_ORIGIN", "Origin tidak valid"),
-        };
-      }
+    if (originError) {
+      return { response: originError };
     }
   }
 
@@ -120,7 +203,9 @@ export async function requireAuthenticatedUser(
 
   try {
     const session = await prisma.user_sessions.findUnique({
-      where: { token_hash: hashSessionToken(token) },
+      where: {
+        token_hash: hashSessionToken(token),
+      },
       select: {
         id: true,
         expires_at: true,
@@ -140,10 +225,14 @@ export async function requireAuthenticatedUser(
       return { response: unauthorizedResponse() };
     }
 
-    if (session.expires_at <= new Date() || !session.users.is_active) {
+    if (
+      session.expires_at <= new Date() ||
+      !session.users.is_active
+    ) {
       await prisma.user_sessions.deleteMany({
         where: { id: session.id },
       });
+
       return { response: unauthorizedResponse() };
     }
 
@@ -157,6 +246,7 @@ export async function requireAuthenticatedUser(
     };
   } catch (error) {
     console.error("Session authentication failed:", error);
+
     return {
       response: authError(
         500,

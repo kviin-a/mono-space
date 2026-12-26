@@ -1,7 +1,19 @@
-import { destroyLoginSession } from "@/lib/auth";
 
-export async function POST() {
+import {
+  destroyLoginSession,
+  validateRequestOrigin,
+} from "@/lib/auth";
+
+export async function POST(request: Request) {
+  // 1. Validasi Origin sebelum menghapus session.
+  const originError = validateRequestOrigin(request);
+
+  if (originError) {
+    return originError;
+  }
+
   try {
+    // 2. Hapus session database dan cookie.
     await destroyLoginSession();
 
     return Response.json({

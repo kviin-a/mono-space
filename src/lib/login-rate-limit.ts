@@ -49,14 +49,6 @@ export async function isLoginBlocked(email: string) {
 
 /**
  * Mencatat kegagalan login secara atomik.
- *
- * Urutan assignment penting:
- * 1. failed_attempts
- * 2. window_started_at
- * 3. locked_until
- *
- * Hal ini untuk menghindari pembacaan nilai
- * yang sudah berubah pada assignment berikutnya.
  */
 export async function recordFailedLogin(email: string) {
   const emailHash = hashEmail(email);
@@ -79,6 +71,10 @@ export async function recordFailedLogin(email: string) {
     ON DUPLICATE KEY UPDATE
 
       failed_attempts = CASE
+        WHEN locked_until IS NOT NULL
+          AND locked_until <= NOW()
+          THEN 1
+
         WHEN locked_until > NOW()
           THEN failed_attempts
 
@@ -91,6 +87,10 @@ export async function recordFailedLogin(email: string) {
       END,
 
       window_started_at = CASE
+        WHEN locked_until IS NOT NULL
+          AND locked_until <= NOW()
+          THEN NOW()
+
         WHEN locked_until > NOW()
           THEN window_started_at
 

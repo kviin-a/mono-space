@@ -1,4 +1,5 @@
 import { google } from "@ai-sdk/google";
+import { validateRequestOrigin } from "@/lib/auth";
 import {
   createTextStreamResponse,
   streamText,
@@ -38,16 +39,7 @@ function errorResponse(
   );
 }
 
-function isSameOriginRequest(request: Request) {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
 
-  try {
-    return new URL(origin).origin === new URL(request.url).origin;
-  } catch {
-    return false;
-  }
-}
 
 function consumeRateLimit(request: Request) {
   const address =
@@ -124,12 +116,10 @@ function getProviderErrorMessage(code: string, locale: Locale) {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
-    return errorResponse(
-      403,
-      "FORBIDDEN_ORIGIN",
-      "Permintaan tidak diizinkan",
-    );
+  const originError = validateRequestOrigin(request);
+
+  if (originError) {
+    return originError;
   }
 
   const contentLength = Number(request.headers.get("content-length"));

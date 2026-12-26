@@ -1,13 +1,15 @@
 
 import { prisma } from "@/lib/prisma";
-import { createLoginSession } from "@/lib/auth";
-import { getRequestOrigin } from "@/lib/auth";
 import { verifyPassword } from "@/lib/password";
 import {
   isLoginBlocked,
   recordFailedLogin,
   clearLoginFailures,
 } from "@/lib/login-rate-limit";
+import {
+  createLoginSession,
+  validateRequestOrigin,
+} from "@/lib/auth";
 
 const dummyPasswordHash =
   "scrypt$32768$8$1$00000000000000000000000000000000$" +
@@ -24,23 +26,6 @@ function isFormSubmission(request: Request) {
     ?.split(";", 1)[0]
     .trim()
     .toLowerCase() === "application/x-www-form-urlencoded";
-}
-
-function hasSameOrigin(request: Request) {
-  const origin = request.headers.get("origin");
-
-  if (!origin) {
-    return false;
-  }
-
-  try {
-    return (
-      new URL(origin).origin ===
-      getRequestOrigin(request)
-    );
-  } catch {
-    return false;
-  }
 }
 
 function errorResponse(
@@ -70,20 +55,14 @@ function errorResponse(
 }
 
 export async function POST(request: Request) {
-  const formSubmission = isFormSubmission(request);
 
-  if (formSubmission && !hasSameOrigin(request)) {
-    return Response.json(
-      {
-        success: false,
-        error: {
-          code: "INVALID_ORIGIN",
-          message: "Permintaan lintas origin tidak diizinkan",
-        },
-      },
-      { status: 403 },
-    );
-  }
+const formSubmission = isFormSubmission(request);
+
+const originError = validateRequestOrigin(request);
+
+if (originError) {
+  return originError;
+}
 
   let body: unknown;
 
