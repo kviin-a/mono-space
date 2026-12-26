@@ -1,6 +1,8 @@
 import { AdminTranslatedContent } from "@/components/admin-language";
 import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
+export const instant = false;
+
 export default async function SettingsPage() {
   await requireWorkspacePageUser();
 

@@ -21,6 +21,8 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+export const instant = false;
+
 export default async function TransactionDetailPage({
   params,
 }: PageProps<"/transactions/[id]">) {

@@ -20,6 +20,8 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+export const instant = false;
+
 export default async function TransactionsPage() {
   await requireWorkspacePageUser();
   const transactions = await listTransactions();

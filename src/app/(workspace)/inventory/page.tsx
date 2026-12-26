@@ -18,6 +18,8 @@ function formatCurrency(value: string) {
   }).format(Number(value));
 }
 
+export const instant = false;
+
 export default async function InventoryPage() {
   await requireWorkspacePageUser();
   const dashboard = await getDashboardOverview();

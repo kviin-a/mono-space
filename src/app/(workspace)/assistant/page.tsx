@@ -3,6 +3,8 @@ import { AdminAssistantChat } from "@/components/admin-assistant-chat";
 import { getDashboardOverview } from "@/services/dashboard.service";
 import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
+export const instant = false;
+
 export default function AssistantPage() {
   return (
     <Suspense

@@ -11,6 +11,8 @@ function formatCurrency(value: number | string) {
   }).format(Number(value));
 }
 
+export const instant = false;
+
 export default async function ReportsPage() {
   await requireWorkspacePageUser();
   const dashboard = await getDashboardOverview();

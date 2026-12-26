@@ -492,6 +492,7 @@ const translations: Record<AdminLocale, Record<string, string>> = {
 const siteWideTranslations: Record<AdminLocale, Record<string, string>> = {
   en: {
     "Email atau password salah.": "Email or password is incorrect.",
+    "Gagal memproses login.": "Unable to process sign-in.",
     "Tidak dapat menghubungi server. Periksa koneksi lalu coba lagi.":
       "Could not reach the server. Check your connection and try again.",
   },

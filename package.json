@@ -9,7 +9,7 @@
     "lint": "eslint",
     "agent": "tsx scripts/terminal-agent.ts",
     "agent:confirm": "tsx scripts/terminal-agent.ts --create-pending",
-    "test": "node --import tsx --test src/lib/password.test.ts src/lib/gemini-error.test.ts src/lib/local-menu-catalog.test.ts src/services/dashboard.test.ts src/agents/terminal-agent.test.ts src/agents/terminal-request.test.ts src/agents/terminal-confirmation.test.ts src/agents/stock-recommendation.test.ts src/app/api/agent/approve/validation.test.ts src/app/api/agent/chat/validation.test.ts",
+    "test": "node --import tsx --test src/lib/password.test.ts src/lib/gemini-error.test.ts src/lib/local-menu-catalog.test.ts src/services/dashboard.test.ts src/agents/terminal-agent.test.ts src/agents/terminal-request.test.ts src/agents/terminal-confirmation.test.ts src/agents/stock-recommendation.test.ts src/app/api/agent/approve/validation.test.ts src/app/api/agent/chat/validation.test.ts src/app/api/agent/chat/stock-question.test.ts",
     "test:integration": "tsx scripts/run-integration-tests.ts",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",

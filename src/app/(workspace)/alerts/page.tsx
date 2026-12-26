@@ -4,6 +4,8 @@ import { StatusBadge } from "@/components/inventory-ui";
 import { listStockAlerts } from "@/services/alert.service";
 import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
+export const instant = false;
+
 export default async function AlertsPage() {
   await requireWorkspacePageUser();
   const alerts = await listStockAlerts();

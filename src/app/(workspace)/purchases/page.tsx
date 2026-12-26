@@ -26,6 +26,8 @@ function statusTone(status: string) {
   return "neutral" as const;
 }
 
+export const instant = false;
+
 export default async function PurchasesPage() {
   await requireWorkspacePageUser();
   const purchases = await listPurchases();

@@ -1,20 +1,72 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   AdminLanguageSelect,
   AdminTranslatedContent,
 } from "@/components/admin-language";
 
+function subscribeToLocation(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
+
+function getLocationSearch() {
+  return window.location.search;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const search = useSyncExternalStore(
+    subscribeToLocation,
+    getLocationSearch,
+    () => "",
+  );
+  const errorCode = new URLSearchParams(search).get("error");
+  const queryError =
+    errorCode === "INVALID_CREDENTIALS"
+      ? "Email atau password salah."
+      : errorCode
+        ? "Gagal memproses login."
+        : "";
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const hadSensitiveParams =
+      url.searchParams.has("email") || url.searchParams.has("password");
+    if (hadSensitiveParams) {
+      url.searchParams.delete("email");
+      url.searchParams.delete("password");
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+      window.dispatchEvent(new Event("popstate"));
+    }
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    if (errorCode) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("error");
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+      window.dispatchEvent(new Event("popstate"));
+    }
     setIsSubmitting(true);
     const formData = new FormData(event.currentTarget);
 
@@ -66,8 +118,13 @@ export default function LoginPage() {
         <div className="w-full max-w-[380px]">
           <h2 className="font-title text-page-title">Welcome back</h2>
           <p className="mt-xs text-body-md text-text-muted">Sign in to review stock levels and purchase drafts.</p>
-          {error ? <p role="alert" className="mt-lg rounded-control border border-[#e7b3ad] bg-critical-surface px-md py-sm text-body-sm text-critical">{error}</p> : null}
-          <form onSubmit={handleSubmit} className="mt-lg space-y-md">
+          {error || queryError ? <p role="alert" className="mt-lg rounded-control border border-[#e7b3ad] bg-critical-surface px-md py-sm text-body-sm text-critical">{error || queryError}</p> : null}
+          <form
+            method="post"
+            action="/api/auth/login"
+            onSubmit={handleSubmit}
+            className="mt-lg space-y-md"
+          >
             <label className="block text-body-sm">Email<input autoComplete="username" className="field-control mt-xs" name="email" type="email" required /></label>
             <label className="block text-body-sm">Password<input autoComplete="current-password" className="field-control mt-xs" name="password" type="password" required /></label>
             <div className="flex items-center justify-between text-body-sm"><label className="flex items-center gap-xs"><input type="checkbox" className="accent-olive-strong" />Remember me</label><a href="#forgot-password" className="text-olive-strong">Forgot password?</a></div>

@@ -20,6 +20,8 @@ function statusTone(status: string) {
   return "normal" as const;
 }
 
+export const instant = false;
+
 export default async function IngredientDetailPage({
   params,
 }: PageProps<"/ingredients/[id]">) {

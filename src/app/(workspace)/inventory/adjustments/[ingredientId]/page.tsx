@@ -4,6 +4,8 @@ import { AdminTranslatedContent } from "@/components/admin-language";
 import { listIngredients } from "@/services/ingredient.service";
 import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
+export const instant = false;
+
 export default async function InventoryAdjustmentPage({
   params,
 }: PageProps<"/inventory/adjustments/[ingredientId]">) {

@@ -11,6 +11,8 @@ function formatCurrency(value: string) {
   }).format(Number(value));
 }
 
+export const instant = false;
+
 export default async function IngredientsPage() {
   await requireWorkspacePageUser();
   const ingredients = await listIngredients();

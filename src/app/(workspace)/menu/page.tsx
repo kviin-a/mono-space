@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { AdminMenuManagement } from "@/components/admin-menu-management";
 
+export const instant = false;
+
 export default function MenuManagementPage() {
   return (
     <Suspense

@@ -22,6 +22,8 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+export const instant = false;
+
 export default async function SupplierDetailPage({
   params,
 }: PageProps<"/suppliers/[id]">) {
