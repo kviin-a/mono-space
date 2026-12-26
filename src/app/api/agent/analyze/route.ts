@@ -1,5 +1,9 @@
 
 import { requireAuthenticatedUser } from "@/lib/auth";
+import {
+  consumeApiRateLimit,
+  rateLimitResponse,
+} from "@/lib/api-rate-limit";
 import { analyzeStockWithGemini } from "@/agents/gemini-stock-agent";
 import {
   getGeminiErrorResponse,
@@ -29,6 +33,31 @@ export async function POST(request: Request) {
       403,
       "FORBIDDEN",
       "Akses ditolak. Fitur analisis AI hanya dapat digunakan oleh OWNER.",
+    );
+  }
+
+  let limit: Awaited<ReturnType<typeof consumeApiRateLimit>>;
+  try {
+    limit = await consumeApiRateLimit(
+      "agent-analyze",
+      auth.user.id.toString(),
+      3,
+      60,
+    );
+  } catch (error) {
+    console.error("POST /api/agent/analyze rate limit failed:", error);
+    return errorResponse(
+      503,
+      "RATE_LIMIT_UNAVAILABLE",
+      "Pembatasan permintaan AI tidak tersedia",
+    );
+  }
+
+  if (!limit.allowed) {
+    return rateLimitResponse(
+      limit.retryAfter,
+      "ANALYZE_RATE_LIMITED",
+      "Terlalu banyak permintaan analisis. Coba lagi sebentar.",
     );
   }
 

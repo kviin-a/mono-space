@@ -63,10 +63,21 @@ export type CreateSupplierInput = {
 export class SupplierPermissionError extends Error {
   constructor(
     readonly code: "SUPPLIER_FORBIDDEN" = "SUPPLIER_FORBIDDEN",
-    message = "Hanya OWNER yang dapat menambahkan supplier",
+    message = "Hanya OWNER yang dapat mengelola supplier",
   ) {
     super(message);
     this.name = "SupplierPermissionError";
+  }
+}
+
+
+export class SupplierServiceError extends Error {
+  constructor(
+    readonly code: "SUPPLIER_NOT_FOUND",
+    message: string,
+  ) {
+    super(message);
+    this.name = "SupplierServiceError";
   }
 }
 
@@ -91,4 +102,102 @@ export async function createSupplier(
   });
 
   return serializeSupplier(supplier, role);
+}
+
+export async function updateSupplier(
+  id: bigint,
+  input: CreateSupplierInput,
+  role: SupplierViewerRole,
+) {
+  if (role !== "OWNER") {
+    throw new SupplierPermissionError();
+  }
+
+  const updated = await prisma.suppliers.updateMany({
+    where: { id },
+    data: {
+      name: input.name,
+      contact_person: input.contactPerson,
+      phone: input.phone,
+      email: input.email,
+      address: input.address,
+      notes: input.notes,
+      updated_at: new Date(),
+    },
+  });
+
+  if (updated.count === 0) {
+    throw new SupplierServiceError(
+      "SUPPLIER_NOT_FOUND",
+      "Supplier tidak ditemukan",
+    );
+  }
+
+  const supplier = await prisma.suppliers.findUnique({
+    where: { id },
+    select: supplierSelect,
+  });
+
+  if (!supplier) {
+    throw new SupplierServiceError(
+      "SUPPLIER_NOT_FOUND",
+      "Supplier tidak ditemukan",
+    );
+  }
+
+  return serializeSupplier(supplier, role);
+}
+
+export async function deleteSupplier(
+  id: bigint,
+  role: SupplierViewerRole,
+) {
+  if (role !== "OWNER") {
+    throw new SupplierPermissionError();
+  }
+
+  const supplier = await prisma.suppliers.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      _count: {
+        select: {
+          ingredients: true,
+          purchases: true,
+        },
+      },
+    },
+  });
+
+  if (!supplier) {
+    throw new SupplierServiceError(
+      "SUPPLIER_NOT_FOUND",
+      "Supplier tidak ditemukan",
+    );
+  }
+
+  if (supplier._count.ingredients > 0 || supplier._count.purchases > 0) {
+    await prisma.suppliers.update({
+      where: { id },
+      data: { is_active: false, updated_at: new Date() },
+    });
+    return { id: id.toString(), isActive: false, deleted: false };
+  }
+
+  try {
+    await prisma.suppliers.delete({ where: { id } });
+    return { id: id.toString(), isActive: false, deleted: true };
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2003"
+    ) {
+      await prisma.suppliers.update({
+        where: { id },
+        data: { is_active: false, updated_at: new Date() },
+      });
+      return { id: id.toString(), isActive: false, deleted: false };
+    }
+    throw error;
+  }
 }

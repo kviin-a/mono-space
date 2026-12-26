@@ -21,8 +21,16 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 - `STAFF` dapat mengakses data operasional yang diperlukan dan membuat pembelian berstatus `DRAFT`.
 - Pembatasan dibuat di Route Handler dan service, bukan hanya pada UI. Staff tidak boleh menerima pembelian atau meninjau rekomendasi AI.
 - Data supplier sensitif, harga beli bahan, subtotal pembelian, dan nilai keuangan disembunyikan dari serializer staff.
-- Detail kontak supplier, endpoint mutasi supplier, dan mutasi bahan baku hanya tersedia untuk owner.
-- Update dan delete supplier/bahan baku belum memiliki Route Handler khusus pada versi ini; operasinya perlu ditambahkan sebelum fitur tersebut dianggap tersedia.
+- Detail kontak supplier dan seluruh mutasi supplier, bahan baku, serta menu hanya tersedia untuk owner.
+- Supplier dan menu dengan histori direferensikan akan dinonaktifkan saat DELETE; bahan baku selalu dinonaktifkan untuk mempertahankan relasi stok dan histori.
+- Menu yang memiliki histori transaksi mempertahankan SKU dan nama yang tercatat melalui relasi; harga transaksi lama disimpan sebagai snapshot.
+
+## AI Request Limits
+
+- Admin chat dibatasi 10 request per pengguna setiap 60 detik; analisis stok dibatasi 3 request per owner setiap 60 detik.
+- Chat pelanggan dibatasi 10 request per IP setiap 60 detik. Nilai IP berasal dari `x-real-ip` atau elemen terakhir `x-forwarded-for`; reverse proxy production harus menulis ulang header tersebut dan tidak meneruskan nilai client yang tidak tepercaya.
+- Counter disimpan secara atomik di tabel `api_rate_limits`, sehingga dibagi lintas instance aplikasi. Migration tabel diterapkan melalui `prisma migrate deploy`.
+- Pesan chat dibatasi hingga 12 pesan, 2.000 karakter per pesan, dan 8.000 karakter per percakapan. Limit yang terlampaui mengembalikan HTTP 429 dan header `Retry-After`.
 
 ## Tech Stack
 

@@ -49,7 +49,8 @@ export class IngredientServiceError extends Error {
     readonly code:
       | "CATEGORY_NOT_FOUND"
       | "SUPPLIER_NOT_FOUND"
-      | "INGREDIENT_FORBIDDEN",
+      | "INGREDIENT_FORBIDDEN"
+      | "INGREDIENT_NOT_FOUND",
     message: string,
   ) {
     super(message);
@@ -71,6 +72,11 @@ export type IngredientView = {
   inventory: { quantity: string; updatedAt: string } | null;
   purchasePrice?: string;
 };
+
+export type UpdateIngredientInput = Omit<
+  CreateIngredientInput,
+  "initialQuantity"
+>;
 
 function serializeIngredient(
   ingredient: IngredientRecord,
@@ -206,4 +212,116 @@ export async function createIngredient(
 
     return serializeIngredient(createdIngredient, role);
   });
+}
+
+async function validateIngredientReferences(
+  database: Prisma.TransactionClient,
+  input: Pick<UpdateIngredientInput, "categoryId" | "supplierId">,
+) {
+  if (input.categoryId !== null) {
+    const category = await database.categories.findUnique({
+      where: { id: input.categoryId },
+      select: { id: true },
+    });
+
+    if (!category) {
+      throw new IngredientServiceError(
+        "CATEGORY_NOT_FOUND",
+        "Kategori tidak ditemukan",
+      );
+    }
+  }
+
+  if (input.supplierId !== null) {
+    const supplier = await database.suppliers.findUnique({
+      where: { id: input.supplierId },
+      select: { id: true },
+    });
+
+    if (!supplier) {
+      throw new IngredientServiceError(
+        "SUPPLIER_NOT_FOUND",
+        "Supplier tidak ditemukan",
+      );
+    }
+  }
+}
+
+export async function updateIngredient(
+  id: bigint,
+  input: UpdateIngredientInput,
+  role: IngredientViewerRole,
+) {
+  if (role !== "OWNER") {
+    throw new IngredientServiceError(
+      "INGREDIENT_FORBIDDEN",
+      "Hanya OWNER yang dapat mengelola bahan baku",
+    );
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const ingredient = await transaction.ingredients.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+
+    if (!ingredient) {
+      throw new IngredientServiceError(
+        "INGREDIENT_NOT_FOUND",
+        "Bahan tidak ditemukan",
+      );
+    }
+
+    await validateIngredientReferences(transaction, input);
+
+    const updated = await transaction.ingredients.update({
+      where: { id },
+      data: {
+        sku: input.sku,
+        name: input.name,
+        unit: input.unit,
+        category_id: input.categoryId,
+        default_supplier_id: input.supplierId,
+        minimum_stock: input.minimumStock,
+        purchase_price: input.purchasePrice,
+        updated_at: new Date(),
+      },
+      select: ingredientSelect,
+    });
+
+    return serializeIngredient(updated, role);
+  });
+}
+
+export async function deleteIngredient(
+  id: bigint,
+  role: IngredientViewerRole,
+) {
+  if (role !== "OWNER") {
+    throw new IngredientServiceError(
+      "INGREDIENT_FORBIDDEN",
+      "Hanya OWNER yang dapat mengelola bahan baku",
+    );
+  }
+
+  const updated = await prisma.ingredients.updateMany({
+    where: { id, is_active: true },
+    data: { is_active: false, updated_at: new Date() },
+  });
+
+  if (updated.count === 0) {
+    const ingredient = await prisma.ingredients.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+
+    if (!ingredient) {
+      throw new IngredientServiceError(
+        "INGREDIENT_NOT_FOUND",
+        "Bahan tidak ditemukan",
+      );
+    }
+  }
+
+  return { id: id.toString(), isActive: false };
 }

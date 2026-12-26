@@ -11,17 +11,13 @@ import {
   getGeminiErrorResponse,
   getSafeGeminiErrorMessage,
 } from "@/lib/gemini-error";
+import {
+  consumeApiRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/api-rate-limit";
 
 type Locale = "en" | "id";
-
-type RateLimitEntry = {
-  count: number;
-  resetAt: number;
-};
-
-const rateLimitWindowMs = 60_000;
-const maxRequestsPerWindow = 10;
-const requestsByAddress = new Map<string, RateLimitEntry>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -37,42 +33,6 @@ function errorResponse(
     { success: false, error: { code, message } },
     { status, headers },
   );
-}
-
-
-
-function consumeRateLimit(request: Request) {
-  const address =
-    request.headers.get("x-real-ip")?.trim() ||
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
-  const now = Date.now();
-  const current = requestsByAddress.get(address);
-
-  if (!current || current.resetAt <= now) {
-    if (requestsByAddress.size >= 5000) {
-      for (const [key, entry] of requestsByAddress) {
-        if (entry.resetAt <= now) requestsByAddress.delete(key);
-      }
-      if (requestsByAddress.size >= 5000) {
-        const oldestAddress = requestsByAddress.keys().next().value;
-        if (oldestAddress !== undefined) requestsByAddress.delete(oldestAddress);
-      }
-    }
-
-    requestsByAddress.set(address, {
-      count: 1,
-      resetAt: now + rateLimitWindowMs,
-    });
-    return 0;
-  }
-
-  if (current.count >= maxRequestsPerWindow) {
-    return Math.max(1, Math.ceil((current.resetAt - now) / 1000));
-  }
-
-  current.count += 1;
-  return 0;
 }
 
 function getInstructions(locale: Locale) {
@@ -167,15 +127,32 @@ export async function POST(request: Request) {
     );
   }
 
-  const retryAfter = consumeRateLimit(request);
-  if (retryAfter > 0) {
+  let limit: Awaited<ReturnType<typeof consumeApiRateLimit>>;
+  try {
+    limit = await consumeApiRateLimit(
+      "shop-chat",
+      getClientIp(request),
+      10,
+      60,
+    );
+  } catch (error) {
+    console.error("POST /api/shop/chat rate limit failed:", error);
     return errorResponse(
-      429,
+      503,
+      "RATE_LIMIT_UNAVAILABLE",
+      locale === "id"
+        ? "Pembatasan permintaan AI tidak tersedia."
+        : "AI request limiting is unavailable.",
+    );
+  }
+
+  if (!limit.allowed) {
+    return rateLimitResponse(
+      limit.retryAfter,
       "CHAT_RATE_LIMITED",
       locale === "id"
         ? "Terlalu banyak pesan. Coba lagi sebentar."
         : "Too many messages. Please try again shortly.",
-      { "Retry-After": String(retryAfter) },
     );
   }
 

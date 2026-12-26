@@ -87,4 +87,5 @@ runNode([
   "--test-concurrency=1",
   "tests/integration/purchase-workflow.test.ts",
   "tests/integration/dashboard.test.ts",
+  "tests/integration/backend-hardening.test.ts",
 ]);

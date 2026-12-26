@@ -7,6 +7,10 @@ import {
 } from "@/agents/stock-monitor.agent";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import {
+  consumeApiRateLimit,
+  rateLimitResponse,
+} from "@/lib/api-rate-limit";
+import {
   getGeminiErrorResponse,
   getSafeGeminiErrorMessage,
 } from "@/lib/gemini-error";
@@ -54,6 +58,31 @@ export async function POST(request: Request) {
   const parsed = parseChatMessages(body.messages);
   if ("error" in parsed) {
     return errorResponse(400, "VALIDATION_ERROR", parsed.error);
+  }
+
+  let limit: Awaited<ReturnType<typeof consumeApiRateLimit>>;
+  try {
+    limit = await consumeApiRateLimit(
+      "agent-chat",
+      auth.user.id.toString(),
+      10,
+      60,
+    );
+  } catch (error) {
+    console.error("POST /api/agent/chat rate limit failed:", error);
+    return errorResponse(
+      503,
+      "RATE_LIMIT_UNAVAILABLE",
+      "Pembatasan permintaan AI tidak tersedia",
+    );
+  }
+
+  if (!limit.allowed) {
+    return rateLimitResponse(
+      limit.retryAfter,
+      "CHAT_RATE_LIMITED",
+      "Terlalu banyak pesan. Coba lagi sebentar.",
+    );
   }
 
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {

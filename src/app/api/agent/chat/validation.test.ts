@@ -43,4 +43,26 @@ describe("parseChatMessages", () => {
         parseChatMessages([{ role: "user", content: "x".repeat(2001) }]),
     );
   });
+
+  it("caps message count and total conversation size", () => {
+    assert.ok(
+      "error" in
+        parseChatMessages(
+          Array.from({ length: 13 }, () => ({
+            role: "user",
+            content: "Halo",
+          })),
+        ),
+    );
+    assert.ok(
+      "error" in
+        parseChatMessages([
+          { role: "user", content: "x".repeat(2000) },
+          { role: "assistant", content: "x".repeat(2000) },
+          { role: "user", content: "x".repeat(2000) },
+          { role: "assistant", content: "x".repeat(2000) },
+          { role: "user", content: "x" },
+        ]),
+    );
+  });
 });

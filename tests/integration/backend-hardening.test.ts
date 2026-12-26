@@ -1,0 +1,495 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, it } from "node:test";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import {
+  consumeApiRateLimit,
+  hashRateLimitSubject,
+  rateLimitResponse,
+} from "@/lib/api-rate-limit";
+import {
+  IngredientServiceError,
+  updateIngredient,
+  deleteIngredient,
+} from "@/services/ingredient.service";
+import {
+  MenuItemServiceError,
+  createMenuItem,
+  deleteMenuItem,
+  updateMenuItem,
+} from "@/services/menu-item.service";
+import {
+  createPurchase,
+  listPurchases,
+  PurchaseServiceError,
+  receivePurchase,
+  reviewAgentPurchase,
+} from "@/services/purchase.service";
+import {
+  deleteSupplier,
+  SupplierPermissionError,
+  updateSupplier,
+} from "@/services/supplier.service";
+
+const suffix = randomUUID().replace(/-/g, "");
+let ownerId: bigint;
+let supplierId: bigint;
+let categoryId: bigint;
+let ingredientId: bigint;
+let menuItemId: bigint;
+let transactionId: bigint;
+let draftPurchaseId: bigint;
+let pendingPurchaseId: bigint;
+
+before(async () => {
+  const owner = await prisma.users.create({
+    data: {
+      name: `Hardening owner ${suffix}`,
+      email: `hardening-owner-${suffix}@example.test`,
+      password_hash: "integration-test-only",
+      role: "OWNER",
+    },
+    select: { id: true },
+  });
+  ownerId = owner.id;
+
+  await prisma.users.create({
+    data: {
+      name: `Hardening staff ${suffix}`,
+      email: `hardening-staff-${suffix}@example.test`,
+      password_hash: "integration-test-only",
+      role: "STAFF",
+    },
+  });
+
+  const category = await prisma.categories.create({
+    data: { name: `Hardening category ${suffix}` },
+    select: { id: true },
+  });
+  categoryId = category.id;
+
+  const supplier = await prisma.suppliers.create({
+    data: { name: `Hardening supplier ${suffix}` },
+    select: { id: true },
+  });
+  supplierId = supplier.id;
+
+  const ingredient = await prisma.ingredients.create({
+    data: {
+      category_id: categoryId,
+      default_supplier_id: supplierId,
+      sku: `HARD-ING-${suffix}`,
+      name: `Hardening ingredient ${suffix}`,
+      unit: "kg",
+      minimum_stock: new Prisma.Decimal("2.000"),
+      purchase_price: new Prisma.Decimal("4.50"),
+    },
+    select: { id: true },
+  });
+  ingredientId = ingredient.id;
+
+  await prisma.inventory.create({
+    data: {
+      ingredient_id: ingredientId,
+      quantity: new Prisma.Decimal("6.500"),
+    },
+  });
+  await prisma.stock_movements.create({
+    data: {
+      ingredient_id: ingredientId,
+      movement_type: "ADJUSTMENT_IN",
+      quantity: new Prisma.Decimal("6.500"),
+      reference_type: "HARDENING_TEST",
+      notes: suffix,
+    },
+  });
+
+  const menuItem = await createMenuItem(
+    {
+      sku: `HARD-MENU-${suffix}`,
+      name: `Hardening menu ${suffix}`,
+      sellingPrice: 12.5,
+      description: "Original",
+      recipes: [{ ingredientId, quantity: 0.1 }],
+    },
+    "OWNER",
+  );
+  menuItemId = BigInt(menuItem.id);
+
+  const transaction = await prisma.transactions.create({
+    data: {
+      transaction_code: `HARDENING-${suffix}`,
+      total_amount: new Prisma.Decimal("12.50"),
+      transaction_items: {
+        create: {
+          menu_item_id: menuItemId,
+          quantity: 1,
+          unit_price: new Prisma.Decimal("12.50"),
+          line_total: new Prisma.Decimal("12.50"),
+        },
+      },
+    },
+    select: { id: true },
+  });
+  transactionId = transaction.id;
+
+  const draft = await createPurchase(
+    {
+      supplierId,
+      invoiceNumber: `HARD-DRAFT-${suffix}`,
+      notes: null,
+      items: [{ ingredientId, quantity: 1, unitPrice: 4.5 }],
+    },
+    "STAFF",
+  );
+  draftPurchaseId = BigInt(draft.id);
+
+  const pending = await prisma.purchases.create({
+    data: {
+      supplier_id: supplierId,
+      invoice_number: `HARD-PENDING-${suffix}`,
+      status: "PENDING_APPROVAL",
+      subtotal: new Prisma.Decimal("4.50"),
+      purchase_items: {
+        create: {
+          ingredient_id: ingredientId,
+          quantity: new Prisma.Decimal("1.000"),
+          unit_price: new Prisma.Decimal("4.50"),
+          line_total: new Prisma.Decimal("4.50"),
+        },
+      },
+    },
+    select: { id: true },
+  });
+  pendingPurchaseId = pending.id;
+});
+
+after(async () => {
+  try {
+    await prisma.api_rate_limits.deleteMany({
+      where: {
+        subject_hash: {
+          in: [
+            hashRateLimitSubject("integration-hardening", suffix),
+            hashRateLimitSubject(
+              "integration-hardening-concurrent",
+              suffix,
+            ),
+          ],
+        },
+      },
+    });
+    if (transactionId) {
+      await prisma.transactions.deleteMany({ where: { id: transactionId } });
+    }
+    if (supplierId) {
+      await prisma.purchases.deleteMany({
+        where: { supplier_id: supplierId },
+      });
+    }
+    if (menuItemId) {
+      await prisma.menu_item_ingredients.deleteMany({
+        where: { menu_item_id: menuItemId },
+      });
+      await prisma.menu_items.deleteMany({ where: { id: menuItemId } });
+    }
+    if (ingredientId) {
+      await prisma.stock_movements.deleteMany({
+        where: { ingredient_id: ingredientId },
+      });
+      await prisma.inventory.deleteMany({
+        where: { ingredient_id: ingredientId },
+      });
+      await prisma.ingredients.deleteMany({ where: { id: ingredientId } });
+    }
+    if (categoryId) {
+      await prisma.categories.deleteMany({ where: { id: categoryId } });
+    }
+    if (supplierId) {
+      await prisma.suppliers.deleteMany({ where: { id: supplierId } });
+    }
+    await prisma.users.deleteMany({
+      where: { email: { contains: suffix } },
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
+it("allows OWNER supplier updates and rejects STAFF updates", async () => {
+  assert.ok(supplierId);
+  const updated = await updateSupplier(
+    supplierId,
+    {
+      name: `Updated supplier ${suffix}`,
+      contactPerson: "Owner edit",
+      phone: null,
+      email: null,
+      address: null,
+      notes: null,
+    },
+    "OWNER",
+  );
+  assert.equal(updated.name, `Updated supplier ${suffix}`);
+
+  await assert.rejects(
+    updateSupplier(
+      supplierId,
+      {
+        name: "Staff edit",
+        contactPerson: null,
+        phone: null,
+        email: null,
+        address: null,
+        notes: null,
+      },
+      "STAFF",
+    ),
+    (error: unknown) =>
+      error instanceof SupplierPermissionError &&
+      error.code === "SUPPLIER_FORBIDDEN",
+  );
+});
+
+it("deactivates a supplier with ingredient and purchase history", async () => {
+  assert.ok(supplierId);
+  const result = await deleteSupplier(supplierId, "OWNER");
+  assert.equal(result.deleted, false);
+  assert.equal(result.isActive, false);
+
+  const supplier = await prisma.suppliers.findUniqueOrThrow({
+    where: { id: supplierId },
+    select: { is_active: true },
+  });
+  assert.equal(supplier.is_active, false);
+  assert.equal(
+    await prisma.purchases.count({ where: { id: draftPurchaseId } }),
+    1,
+  );
+});
+
+it("allows OWNER ingredient updates, rejects STAFF, and leaves inventory unchanged", async () => {
+  assert.ok(ingredientId);
+  const updated = await updateIngredient(
+    ingredientId,
+    {
+      sku: `HARD-ING-EDIT-${suffix}`,
+      name: `Edited ingredient ${suffix}`,
+      unit: "g",
+      categoryId,
+      supplierId,
+      minimumStock: 3.25,
+      purchasePrice: 7.75,
+    },
+    "OWNER",
+  );
+  assert.equal(updated.purchasePrice, "7.75");
+
+  await assert.rejects(
+    updateIngredient(
+      ingredientId,
+      {
+        sku: `HARD-ING-STAFF-${suffix}`,
+        name: "Staff edit",
+        unit: "kg",
+        categoryId,
+        supplierId,
+        minimumStock: 0,
+        purchasePrice: 0,
+      },
+      "STAFF",
+    ),
+    (error: unknown) =>
+      error instanceof IngredientServiceError &&
+      error.code === "INGREDIENT_FORBIDDEN",
+  );
+
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+    select: { quantity: true },
+  });
+  assert.equal(inventory.quantity.toFixed(3), "6.500");
+});
+
+it("allows OWNER menu edits while preserving transaction snapshots", async () => {
+  assert.ok(menuItemId);
+  const updated = await updateMenuItem(
+    menuItemId,
+    {
+      sellingPrice: 15,
+      description: "Updated without rewriting sold lines",
+      recipes: [{ ingredientId, quantity: 0.2 }],
+    },
+    "OWNER",
+  );
+  assert.equal(updated.sellingPrice, "15");
+  assert.equal(updated.recipes[0]?.quantity, "0.2");
+
+  await assert.rejects(
+    updateMenuItem(
+      menuItemId,
+      { name: "Historical name change" },
+      "OWNER",
+    ),
+    (error: unknown) =>
+      error instanceof MenuItemServiceError &&
+      error.code === "MENU_ITEM_HISTORY_LOCKED",
+  );
+
+  const item = await prisma.transaction_items.findFirstOrThrow({
+    where: { transaction_id: transactionId },
+    select: { unit_price: true, line_total: true, menu_item_id: true },
+  });
+  assert.equal(item.unit_price.toFixed(2), "12.50");
+  assert.equal(item.line_total.toFixed(2), "12.50");
+  assert.equal(item.menu_item_id, menuItemId);
+});
+
+it("rejects STAFF menu mutations and soft-deletes menu with transaction history", async () => {
+  assert.ok(menuItemId);
+  await assert.rejects(
+    createMenuItem(
+      {
+        sku: `HARD-STAFF-MENU-${suffix}`,
+        name: "Staff menu",
+        sellingPrice: 1,
+        description: null,
+        recipes: [{ ingredientId, quantity: 1 }],
+      },
+      "STAFF",
+    ),
+    (error: unknown) =>
+      error instanceof MenuItemServiceError &&
+      error.code === "MENU_ITEM_FORBIDDEN",
+  );
+  await assert.rejects(
+    updateMenuItem(menuItemId, { sellingPrice: 1 }, "STAFF"),
+    (error: unknown) =>
+      error instanceof MenuItemServiceError &&
+      error.code === "MENU_ITEM_FORBIDDEN",
+  );
+  await assert.rejects(
+    deleteMenuItem(menuItemId, "STAFF"),
+    (error: unknown) =>
+      error instanceof MenuItemServiceError &&
+      error.code === "MENU_ITEM_FORBIDDEN",
+  );
+
+  const deleted = await deleteMenuItem(menuItemId, "OWNER");
+  assert.equal(deleted.deleted, false);
+  const menu = await prisma.menu_items.findUniqueOrThrow({
+    where: { id: menuItemId },
+    select: { is_active: true },
+  });
+  assert.equal(menu.is_active, false);
+  assert.equal(
+    await prisma.transaction_items.count({
+      where: { transaction_id: transactionId },
+    }),
+    1,
+  );
+});
+
+it("keeps an ingredient and its stock history when deleting a used ingredient", async () => {
+  assert.ok(ingredientId);
+  const result = await deleteIngredient(ingredientId, "OWNER");
+  assert.equal(result.isActive, false);
+
+  const ingredient = await prisma.ingredients.findUniqueOrThrow({
+    where: { id: ingredientId },
+    select: { is_active: true },
+  });
+  assert.equal(ingredient.is_active, false);
+  assert.equal(
+    await prisma.menu_item_ingredients.count({
+      where: { ingredient_id: ingredientId },
+    }),
+    1,
+  );
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: { ingredient_id: ingredientId },
+    }),
+    1,
+  );
+  assert.equal(
+    (await prisma.inventory.findUniqueOrThrow({
+      where: { ingredient_id: ingredientId },
+      select: { quantity: true },
+    })).quantity.toFixed(3),
+    "6.500",
+  );
+});
+
+it("returns HTTP 429 when a shared rate limit is exhausted", async () => {
+  const scope = "integration-hardening";
+  const first = await consumeApiRateLimit(scope, suffix, 1, 60);
+  assert.equal(first.allowed, true);
+
+  const second = await consumeApiRateLimit(scope, suffix, 1, 60);
+  assert.equal(second.allowed, false);
+  const response = rateLimitResponse(
+    second.retryAfter,
+    "CHAT_RATE_LIMITED",
+    "Too many requests",
+  );
+  assert.equal(response.status, 429);
+  assert.ok(Number(response.headers.get("Retry-After")) > 0);
+});
+
+it("enforces a shared rate limit atomically across concurrent requests", async () => {
+  const scope = "integration-hardening-concurrent";
+  const results = await Promise.all([
+    consumeApiRateLimit(scope, suffix, 1, 60),
+    consumeApiRateLimit(scope, suffix, 1, 60),
+  ]);
+  assert.equal(results.filter((result) => result.allowed).length, 1);
+  assert.equal(results.filter((result) => !result.allowed).length, 1);
+});
+
+it("keeps STAFF purchase creation in DRAFT and blocks review and receipt", async () => {
+  assert.ok(draftPurchaseId);
+  assert.ok(pendingPurchaseId);
+  const draft = await prisma.purchases.findUniqueOrThrow({
+    where: { id: draftPurchaseId },
+    select: { status: true },
+  });
+  assert.equal(draft.status, "DRAFT");
+
+  const staffPurchase = (await listPurchases("STAFF")).find(
+    (purchase) => purchase.id === draftPurchaseId.toString(),
+  );
+  assert.ok(staffPurchase);
+  assert.equal("supplier" in staffPurchase, false);
+  assert.equal("subtotal" in staffPurchase, false);
+  const staffRecommendation = (await listPurchases("STAFF")).find(
+    (purchase) => purchase.id === pendingPurchaseId.toString(),
+  );
+  assert.ok(staffRecommendation);
+  assert.equal(staffRecommendation.status, "PENDING_APPROVAL");
+  assert.equal("supplier" in staffRecommendation, false);
+  assert.equal("subtotal" in staffRecommendation, false);
+  const ownerRecommendation = (await listPurchases("OWNER")).find(
+    (purchase) => purchase.id === pendingPurchaseId.toString(),
+  );
+  assert.ok(ownerRecommendation);
+  assert.equal("supplier" in ownerRecommendation, true);
+  assert.equal("subtotal" in ownerRecommendation, true);
+
+  await assert.rejects(
+    reviewAgentPurchase(
+      pendingPurchaseId,
+      ownerId,
+      { action: "APPROVE" },
+      "STAFF",
+    ),
+    (error: unknown) =>
+      error instanceof PurchaseServiceError && error.code === "FORBIDDEN",
+  );
+  await assert.rejects(
+    receivePurchase(draftPurchaseId, "STAFF"),
+    (error: unknown) =>
+      error instanceof PurchaseServiceError && error.code === "FORBIDDEN",
+  );
+});

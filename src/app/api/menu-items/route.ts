@@ -232,6 +232,10 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  if (auth.user.role !== "OWNER") {
+    return errorResponse(403, "FORBIDDEN", "Hanya OWNER yang dapat mengelola menu");
+  }
+
   let body: unknown;
 
   try {
@@ -246,7 +250,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = await createMenuItem(parsed.value);
+    const data = await createMenuItem(parsed.value, auth.user.role);
 
     return Response.json(
       {
@@ -258,6 +262,9 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     if (error instanceof MenuItemServiceError) {
+      if (error.code === "MENU_ITEM_FORBIDDEN") {
+        return errorResponse(403, error.code, error.message);
+      }
       const status = error.code === "INGREDIENT_NOT_FOUND" ? 404 : 409;
       return errorResponse(status, error.code, error.message);
     }
