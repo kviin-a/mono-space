@@ -1,10 +1,12 @@
+
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminTranslatedContent } from "@/components/admin-language";
 import { StatusBadge } from "@/components/inventory-ui";
-import { PurchaseActions } from "@/components/purchase-actions";
-import { listPurchases } from "@/services/purchase.service";
 import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
+import { listIngredients } from "@/services/ingredient.service";
+import { listPurchases } from "@/services/purchase.service";
+import { listSuppliers } from "@/services/supplier.service";
 
 function formatCurrency(value: string) {
   return new Intl.NumberFormat("id-ID", {
@@ -17,80 +19,129 @@ function formatCurrency(value: string) {
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
-    timeStyle: "short",
     timeZone: "Asia/Jakarta",
   }).format(new Date(value));
 }
 
 export const instant = false;
 
-export default async function PurchaseDetailPage({
+export default async function SupplierDetailPage({
   params,
-}: PageProps<"/purchases/[id]/approval">) {
+}: PageProps<"/suppliers/[id]">) {
   const user = await requireWorkspacePageUser();
+
+  // Supplier details and purchase history are OWNER-only.
+  // Reject STAFF before retrieving any supplier-related data.
+  if (user.role !== "OWNER") {
+    notFound();
+  }
+
   const { id } = await params;
-  const purchases = await listPurchases(user.role);
-  const purchase = purchases.find((item) => item.id === id);
-  if (!purchase) notFound();
+
+  const [suppliers, ingredients, purchases] = await Promise.all([
+    listSuppliers(user.role),
+    listIngredients(),
+    listPurchases(user.role),
+  ]);
+
+  const supplier = suppliers.find((item) => item.id === id);
+
+  if (!supplier) {
+    notFound();
+  }
+
+  const suppliedIngredients = ingredients.filter(
+    (item) => item.supplier?.id === supplier.id,
+  );
+
+  const supplierPurchases = purchases.filter(
+    (item) => item.supplier?.id === supplier.id,
+  );
 
   return (
     <AdminTranslatedContent>
       <main className="space-y-lg px-md py-lg sm:px-xl">
-        <div className="flex flex-wrap items-center gap-lg rounded-panel border border-rule bg-white p-md">
+        <div className="flex flex-wrap items-end justify-between gap-md border-b border-rule pb-md">
           <div>
-            <span className="block text-body-sm text-text-muted">Purchase ID</span>
-            <strong className="font-mono text-mono-md">
-              {purchase.invoiceNumber ?? `PO-${purchase.id}`}
-            </strong>
+            <Link
+              href="/suppliers"
+              className="mb-xs block text-body-sm text-olive-strong"
+            >
+              ← Back to suppliers
+            </Link>
+
+            <div className="flex flex-wrap items-center gap-md">
+              <h2 className="font-title text-page-title">
+                {supplier.name}
+              </h2>
+
+              <StatusBadge tone={supplier.isActive ? "normal" : "low"}>
+                {supplier.isActive ? "Active" : "Paused"}
+              </StatusBadge>
+            </div>
           </div>
-          <div className="border-l border-rule pl-lg">
-            <span className="block text-body-sm text-text-muted">Supplier</span>
-            <span className="text-body-sm">{purchase.supplier.name}</span>
-          </div>
-          <div className="border-l border-rule pl-lg">
-            <span className="block text-body-sm text-text-muted">Date</span>
-            <span className="font-mono text-mono-sm">{formatDate(purchase.purchaseDate)}</span>
-          </div>
-          <span className="ml-auto">
-            <StatusBadge tone={purchase.status === "RECEIVED" ? "normal" : "neutral"}>
-              {purchase.status.replaceAll("_", " ")}
-            </StatusBadge>
-          </span>
         </div>
+
+        <section>
+          <h2 className="mb-md font-title text-section-title">
+            Contact details
+          </h2>
+
+          <dl className="divide-y divide-rule border-y border-rule">
+            {[
+              ["Contact person", supplier.contactPerson],
+              ["Phone", supplier.phone],
+              ["Email", supplier.email],
+              ["Address", supplier.address],
+              ["Notes", supplier.notes],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className="flex justify-between gap-md py-sm text-body-sm"
+              >
+                <dt className="text-text-muted">{label}</dt>
+                <dd className="text-right">{value || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
         <section className="space-y-md">
-          <div className="flex flex-wrap items-baseline justify-between gap-sm">
-            <h2 className="font-title text-section-title">
-              Purchase items ({purchase.items.length})
-            </h2>
-            <strong className="font-mono text-mono-lg">
-              {formatCurrency(purchase.subtotal)}
-            </strong>
-          </div>
-          {purchase.items.length ? (
+          <h2 className="font-title text-section-title">
+            Ingredients supplied ({suppliedIngredients.length})
+          </h2>
+
+          {suppliedIngredients.length ? (
             <div className="ledger-scroll">
-              <table className="ledger-table min-w-[760px] text-body-sm">
+              <table className="ledger-table min-w-[650px] text-body-sm">
                 <thead>
                   <tr>
-                    <th>Ingredient</th>
                     <th>SKU</th>
-                    <th>Unit</th>
+                    <th>Ingredient</th>
                     <th className="text-right">Unit price</th>
-                    <th className="text-right">Quantity</th>
-                    <th className="text-right">Line total</th>
+                    <th className="text-right">Current stock</th>
                   </tr>
                 </thead>
+
                 <tbody>
-                  {purchase.items.map((item) => (
+                  {suppliedIngredients.map((item) => (
                     <tr key={item.id}>
-                      <td>{item.ingredient.name}</td>
-                      <td className="font-mono text-mono-sm">{item.ingredient.sku}</td>
-                      <td>{item.ingredient.unit}</td>
-                      <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(item.unitPrice)}
+                      <td className="font-mono text-mono-sm">
+                        {item.sku}
                       </td>
-                      <td className="text-right font-mono text-mono-sm">{item.quantity}</td>
+
+                      <td>
+                        <Link href={`/ingredients/${item.sku}`}>
+                          {item.name}
+                        </Link>
+                      </td>
+
                       <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(item.lineTotal)}
+                        {formatCurrency(item.purchasePrice)} / {item.unit}
+                      </td>
+
+                      <td className="text-right font-mono text-mono-sm">
+                        {item.inventory?.quantity ?? "0"} {item.unit}
                       </td>
                     </tr>
                   ))}
@@ -98,20 +149,68 @@ export default async function PurchaseDetailPage({
               </table>
             </div>
           ) : (
-            <p className="text-body-sm text-text-muted">This purchase has no items.</p>
+            <p className="text-body-sm text-text-muted">
+              No database ingredients are assigned to this supplier.
+            </p>
           )}
         </section>
-        {purchase.notes ? (
-          <p className="text-body-sm text-text-muted">Notes: {purchase.notes}</p>
-        ) : null}
-        <PurchaseActions
-          purchaseId={purchase.id}
-          status={purchase.status}
-          isOwner={user.role === "OWNER"}
-        />
-        <Link href="/purchases" className="text-body-sm text-olive-strong hover:underline">
-          ← Back to purchases
-        </Link>
+
+        <section className="space-y-md">
+          <h2 className="font-title text-section-title">
+            Purchase history ({supplierPurchases.length})
+          </h2>
+
+          {supplierPurchases.length ? (
+            <div className="ledger-scroll">
+              <table className="ledger-table min-w-[700px] text-body-sm">
+                <thead>
+                  <tr>
+                    <th>PO number</th>
+                    <th>Date</th>
+                    <th>Items</th>
+                    <th className="text-right">Total</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {supplierPurchases.map((purchase) => (
+                    <tr key={purchase.id}>
+                      <td className="font-mono text-mono-sm">
+                        {purchase.invoiceNumber ?? `PO-${purchase.id}`}
+                      </td>
+
+                      <td className="font-mono text-mono-sm text-text-muted">
+                        {formatDate(purchase.purchaseDate)}
+                      </td>
+
+                      <td>
+                        {purchase.items
+                          .map((item) => item.ingredient.name)
+                          .join(", ")}
+                      </td>
+
+                      <td className="text-right font-mono text-mono-sm">
+                        {user.role === "OWNER" &&
+                        purchase.subtotal !== undefined
+                          ? formatCurrency(purchase.subtotal)
+                          : "—"}
+                      </td>
+
+                      <td>
+                        {purchase.status.replaceAll("_", " ")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-body-sm text-text-muted">
+              No purchase history is registered for this supplier.
+            </p>
+          )}
+        </section>
       </main>
     </AdminTranslatedContent>
   );

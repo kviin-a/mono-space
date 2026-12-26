@@ -1,3 +1,4 @@
+
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
@@ -5,6 +6,8 @@ const dayInMilliseconds = 24 * 60 * 60 * 1000;
 const jakartaOffsetInMilliseconds = 7 * 60 * 60 * 1000;
 const usageAverageDays = 14;
 const criticalCoverDays = new Prisma.Decimal(2);
+
+export type DashboardViewerRole = "OWNER" | "STAFF";
 
 type DailySalesRow = {
   day: string;
@@ -25,8 +28,6 @@ type DashboardInventoryItem = {
   status: "OUT_OF_STOCK" | "CRITICAL" | "LOW_STOCK" | "NORMAL";
   updatedAt: string | null;
 };
-
-export type DashboardViewerRole = "OWNER" | "STAFF";
 
 type DashboardSummary = {
   trackedIngredients: number;
@@ -49,11 +50,13 @@ function jakartaDateKey(date: Date) {
 
 export function getDashboardTimeWindows(now: Date) {
   const jakartaNow = new Date(now.getTime() + jakartaOffsetInMilliseconds);
+
   const jakartaMidnight = Date.UTC(
     jakartaNow.getUTCFullYear(),
     jakartaNow.getUTCMonth(),
     jakartaNow.getUTCDate(),
   );
+
   const todayStart = new Date(
     jakartaMidnight - jakartaOffsetInMilliseconds,
   );
@@ -61,8 +64,12 @@ export function getDashboardTimeWindows(now: Date) {
   return {
     todayDate: jakartaDateKey(todayStart),
     todayStart,
-    tomorrowStart: new Date(todayStart.getTime() + dayInMilliseconds),
-    weekStart: new Date(todayStart.getTime() - 6 * dayInMilliseconds),
+    tomorrowStart: new Date(
+      todayStart.getTime() + dayInMilliseconds,
+    ),
+    weekStart: new Date(
+      todayStart.getTime() - 6 * dayInMilliseconds,
+    ),
     usageStart: new Date(
       todayStart.getTime() - (usageAverageDays - 1) * dayInMilliseconds,
     ),
@@ -90,11 +97,13 @@ export function summarizeIngredientStock(
   const dailyUsageAverage = usageTotal
     .dividedBy(usageAverageDays)
     .toDecimalPlaces(6);
+
   const exactDaysOfCover = usageTotal.greaterThan(0)
     ? currentQuantity
         .mul(usageAverageDays)
         .dividedBy(usageTotal)
     : null;
+
   const status: DashboardInventoryItem["status"] =
     currentQuantity.lessThanOrEqualTo(0)
       ? "OUT_OF_STOCK"
@@ -115,7 +124,9 @@ export async function getDashboardOverview(
   role: DashboardViewerRole,
   now = new Date(),
 ) {
+  const isOwner = role === "OWNER";
   const windows = getDashboardTimeWindows(now);
+
   const [
     ingredients,
     todaySales,
@@ -134,7 +145,9 @@ export async function getDashboardOverview(
         name: true,
         unit: true,
         minimum_stock: true,
-        purchase_price: true,
+        ...(isOwner && {
+          purchase_price: true,
+        }),
         inventory: {
           select: {
             quantity: true,
@@ -143,6 +156,7 @@ export async function getDashboardOverview(
         },
       },
     }),
+
     prisma.transactions.aggregate({
       where: {
         status: "COMPLETED",
@@ -154,6 +168,7 @@ export async function getDashboardOverview(
       _count: { _all: true },
       _sum: { total_amount: true },
     }),
+
     prisma.$queryRaw<DailySalesRow[]>(Prisma.sql`
       SELECT
         DATE_FORMAT(
@@ -172,6 +187,7 @@ export async function getDashboardOverview(
       )
       ORDER BY day ASC
     `),
+
     prisma.stock_movements.groupBy({
       by: ["ingredient_id"],
       where: {
@@ -183,6 +199,7 @@ export async function getDashboardOverview(
       },
       _sum: { quantity: true },
     }),
+
     prisma.stock_movements.groupBy({
       by: ["ingredient_id"],
       where: {
@@ -194,8 +211,12 @@ export async function getDashboardOverview(
       },
       _sum: { quantity: true },
     }),
+
     prisma.transactions.findMany({
-      orderBy: [{ transaction_date: "desc" }, { id: "desc" }],
+      orderBy: [
+        { transaction_date: "desc" },
+        { id: "desc" },
+      ],
       take: 5,
       select: {
         id: true,
@@ -209,23 +230,31 @@ export async function getDashboardOverview(
         },
       },
     }),
+
     prisma.purchases.findMany({
       where: {
-        status: { in: ["DRAFT", "PENDING_APPROVAL"] },
+        status: {
+          in: ["DRAFT", "PENDING_APPROVAL"],
+        },
       },
-      orderBy: [{ purchase_date: "desc" }, { id: "desc" }],
+      orderBy: [
+        { purchase_date: "desc" },
+        { id: "desc" },
+      ],
       take: 5,
       select: {
         id: true,
         purchase_date: true,
         status: true,
-        subtotal: true,
-        suppliers: {
-          select: {
-            id: true,
-            name: true,
+        ...(isOwner && {
+          subtotal: true,
+          suppliers: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
-        },
+        }),
         _count: {
           select: { purchase_items: true },
         },
@@ -239,6 +268,7 @@ export async function getDashboardOverview(
       record._sum.quantity ?? new Prisma.Decimal(0),
     ]),
   );
+
   const weeklyUsageByIngredient = new Map(
     weeklyUsageRecords.map((record) => [
       record.ingredient_id.toString(),
@@ -246,25 +276,28 @@ export async function getDashboardOverview(
     ]),
   );
 
-  const isOwner = role === "OWNER";
-
   let inventoryValue = new Prisma.Decimal(0);
+
   const inventoryItems: DashboardInventoryItem[] = ingredients.map(
     (ingredient) => {
       const currentQuantity =
         ingredient.inventory?.quantity ?? new Prisma.Decimal(0);
+
       const usageTotal =
         usageByIngredient.get(ingredient.id.toString()) ??
         new Prisma.Decimal(0);
+
       const stockSummary = summarizeIngredientStock(
         currentQuantity,
         ingredient.minimum_stock,
         usageTotal,
       );
 
-      inventoryValue = inventoryValue.plus(
-        currentQuantity.mul(ingredient.purchase_price),
-      );
+      if (isOwner) {
+        inventoryValue = inventoryValue.plus(
+          currentQuantity.mul(ingredient.purchase_price),
+        );
+      }
 
       return {
         id: ingredient.id.toString(),
@@ -279,18 +312,25 @@ export async function getDashboardOverview(
         dailyUsageAverage: stockSummary.dailyUsageAverage.toString(),
         daysOfCover: stockSummary.daysOfCover?.toString() ?? null,
         status: stockSummary.status,
-        updatedAt: ingredient.inventory?.updated_at.toISOString() ?? null,
+        updatedAt:
+          ingredient.inventory?.updated_at.toISOString() ?? null,
       };
     },
   );
 
   inventoryItems.sort((left, right) => {
-    const statusDifference = statusOrder(left.status) - statusOrder(right.status);
+    const statusDifference =
+      statusOrder(left.status) - statusOrder(right.status);
+
     if (statusDifference !== 0) return statusDifference;
 
-    if (left.daysOfCover !== null && right.daysOfCover !== null) {
+    if (
+      left.daysOfCover !== null &&
+      right.daysOfCover !== null
+    ) {
       const coverDifference =
         Number(left.daysOfCover) - Number(right.daysOfCover);
+
       if (coverDifference !== 0) return coverDifference;
     } else if (left.daysOfCover !== null) {
       return -1;
@@ -310,11 +350,14 @@ export async function getDashboardOverview(
       },
     ]),
   );
+
   const salesByDay = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(
       windows.weekStart.getTime() + index * dayInMilliseconds,
     );
+
     const day = jakartaDateKey(date);
+
     return {
       date: day,
       transactions: salesByDate.get(day)?.transactions ?? 0,
@@ -323,24 +366,31 @@ export async function getDashboardOverview(
   });
 
   const todayTransactionCount = todaySales._count._all;
-  const todayRevenue = todaySales._sum.total_amount ?? new Prisma.Decimal(0);
+
+  const todayRevenue =
+    todaySales._sum.total_amount ?? new Prisma.Decimal(0);
+
   const recentStockAlerts = inventoryItems.filter(
     (item) => item.status !== "NORMAL",
   );
 
   const summary: DashboardSummary = {
     trackedIngredients: inventoryItems.length,
+
     ingredientsBelowMinimum: inventoryItems.filter((item) =>
       new Prisma.Decimal(item.currentQuantity).lessThanOrEqualTo(
         new Prisma.Decimal(item.minimumStock),
       ),
     ).length,
+
     criticalIngredients: inventoryItems.filter(
       (item) => item.status === "CRITICAL",
     ).length,
+
     outOfStockIngredients: inventoryItems.filter(
       (item) => item.status === "OUT_OF_STOCK",
     ).length,
+
     today: {
       transactions: todayTransactionCount,
       revenue: todayRevenue.toFixed(2),
@@ -364,9 +414,11 @@ export async function getDashboardOverview(
     summary,
     inventory: inventoryItems,
     salesByDay,
+
     usageByIngredient: inventoryItems
       .flatMap((item) => {
         const quantity = weeklyUsageByIngredient.get(item.id);
+
         return quantity && quantity.greaterThan(0)
           ? [
               {
@@ -383,7 +435,9 @@ export async function getDashboardOverview(
         (left, right) =>
           Number(right.quantity) - Number(left.quantity),
       ),
+
     recentStockAlerts,
+
     recentTransactions: recentTransactions.map((transaction) => ({
       id: transaction.id.toString(),
       code: transaction.transaction_code,
@@ -393,6 +447,7 @@ export async function getDashboardOverview(
       totalAmount: transaction.total_amount.toString(),
       itemCount: transaction._count.transaction_items,
     })),
+
     openPurchases: openPurchases.map((purchase) => ({
       id: purchase.id.toString(),
       date: purchase.purchase_date.toISOString(),

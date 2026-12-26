@@ -28,7 +28,13 @@ export default async function SupplierDetailPage({
   params,
 }: PageProps<"/suppliers/[id]">) {
   const user = await requireWorkspacePageUser();
+
+  if (user.role !== "OWNER") {
+    notFound();
+  }
+
   const { id } = await params;
+
   const [suppliers, ingredients, purchases] = await Promise.all([
     listSuppliers(user.role),
     listIngredients(),
@@ -41,7 +47,7 @@ export default async function SupplierDetailPage({
     (item) => item.supplier?.id === supplier.id,
   );
   const supplierPurchases = purchases.filter(
-    (item) => item.supplier.id === supplier.id,
+    (item) => item.supplier?.id === supplier.id,
   );
 
   return (
@@ -141,7 +147,10 @@ export default async function SupplierDetailPage({
                       </td>
                       <td>{purchase.items.map((item) => item.ingredient.name).join(", ")}</td>
                       <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(purchase.subtotal)}
+                        {user.role === "OWNER" &&
+                        typeof purchase.subtotal === "string"
+                          ? formatCurrency(purchase.subtotal)
+                          : "—"}
                       </td>
                       <td>{purchase.status.replaceAll("_", " ")}</td>
                     </tr>

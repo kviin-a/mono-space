@@ -1,3 +1,4 @@
+
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
@@ -15,6 +16,7 @@ export type CreatePurchaseInput = {
 export class PurchaseServiceError extends Error {
   constructor(
     readonly code:
+      | "FORBIDDEN"
       | "SUPPLIER_NOT_FOUND"
       | "INGREDIENT_NOT_FOUND"
       | "INGREDIENT_INACTIVE"
@@ -87,6 +89,7 @@ function serializePurchase(
     invoiceNumber: purchase.invoice_number,
     purchaseDate: purchase.purchase_date.toISOString(),
     status: purchase.status,
+
     items: purchase.purchase_items.map((item) => ({
       id: item.id.toString(),
       ingredient: {
@@ -96,21 +99,25 @@ function serializePurchase(
         unit: item.ingredients.unit,
       },
       quantity: item.quantity.toString(),
+
       ...(isOwner && {
         unitPrice: item.unit_price.toString(),
         lineTotal: item.line_total.toString(),
       }),
     })),
+
     ...(isOwner && {
       subtotal: purchase.subtotal.toString(),
       notes: purchase.notes,
       reviewedAt: purchase.reviewed_at?.toISOString() ?? null,
+
       reviewedBy: purchase.reviewed_user
         ? {
             id: purchase.reviewed_user.id.toString(),
             name: purchase.reviewed_user.name,
           }
         : null,
+
       supplier: {
         id: purchase.suppliers.id.toString(),
         name: purchase.suppliers.name,
@@ -144,6 +151,7 @@ export async function createPurchase(
       lineTotal,
     };
   });
+
   const subtotal = lines.reduce(
     (total, item) => total.plus(item.lineTotal),
     new Prisma.Decimal(0),
@@ -169,11 +177,19 @@ export async function createPurchase(
       );
     }
 
-    const ingredientIds = [...new Set(lines.map((item) => item.ingredientId))];
+    const ingredientIds = [
+      ...new Set(lines.map((item) => item.ingredientId)),
+    ];
+
     const ingredients = await database.ingredients.findMany({
       where: { id: { in: ingredientIds } },
-      select: { id: true, name: true, is_active: true },
+      select: {
+        id: true,
+        name: true,
+        is_active: true,
+      },
     });
+
     const ingredientsById = new Map(
       ingredients.map((ingredient) => [ingredient.id, ingredient]),
     );
@@ -232,6 +248,13 @@ export async function receivePurchase(
   purchaseId: bigint,
   role: PurchaseViewerRole,
 ) {
+  if (role !== "OWNER") {
+    throw new PurchaseServiceError(
+      "FORBIDDEN",
+      "Hanya OWNER yang dapat menerima pembelian",
+    );
+  }
+
   return prisma.$transaction(async (database) => {
     const purchase = await database.purchases.findUnique({
       where: { id: purchaseId },
@@ -265,7 +288,9 @@ export async function receivePurchase(
         id: purchaseId,
         status: "DRAFT",
       },
-      data: { status: "RECEIVED" },
+      data: {
+        status: "RECEIVED",
+      },
     });
 
     if (received.count !== 1) {
@@ -276,10 +301,12 @@ export async function receivePurchase(
     }
 
     const quantitiesByIngredient = new Map<bigint, Prisma.Decimal>();
+
     for (const item of purchase.purchase_items) {
       const current =
         quantitiesByIngredient.get(item.ingredient_id) ??
         new Prisma.Decimal(0);
+
       quantitiesByIngredient.set(
         item.ingredient_id,
         current.plus(item.quantity),
@@ -289,18 +316,23 @@ export async function receivePurchase(
     const sortedQuantities = [...quantitiesByIngredient.entries()].sort(
       ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
     );
+
     const receivedAt = new Date();
 
     for (const [ingredientId, quantity] of sortedQuantities) {
       await database.inventory.upsert({
-        where: { ingredient_id: ingredientId },
+        where: {
+          ingredient_id: ingredientId,
+        },
         create: {
           ingredient_id: ingredientId,
           quantity,
           updated_at: receivedAt,
         },
         update: {
-          quantity: { increment: quantity },
+          quantity: {
+            increment: quantity,
+          },
           updated_at: receivedAt,
         },
       });
@@ -331,7 +363,10 @@ export async function receivePurchase(
 }
 
 export type AgentPurchaseDecision =
-  | { action: "APPROVE" | "REJECT"; items?: never }
+  | {
+      action: "APPROVE" | "REJECT";
+      items?: never;
+    }
   | {
       action: "EDIT";
       items: {
@@ -346,6 +381,13 @@ export async function reviewAgentPurchase(
   decision: AgentPurchaseDecision,
   role: PurchaseViewerRole,
 ) {
+  if (role !== "OWNER") {
+    throw new PurchaseServiceError(
+      "FORBIDDEN",
+      "Hanya OWNER yang dapat mengubah atau memproses rekomendasi AI",
+    );
+  }
+
   return prisma.$transaction(async (database) => {
     const pendingPurchase = await database.purchases.findUnique({
       where: { id: purchaseId },
@@ -384,7 +426,9 @@ export async function reviewAgentPurchase(
 
       if (
         decision.items.length !== currentItems.size ||
-        decision.items.some((item) => !currentItems.has(item.purchaseItemId))
+        decision.items.some(
+          (item) => !currentItems.has(item.purchaseItemId),
+        )
       ) {
         throw new PurchaseServiceError(
           "RECOMMENDATION_ITEMS_MISMATCH",
@@ -397,7 +441,9 @@ export async function reviewAgentPurchase(
           id: purchaseId,
           status: "PENDING_APPROVAL",
         },
-        data: { updated_at: reviewedAt },
+        data: {
+          updated_at: reviewedAt,
+        },
       });
 
       if (reserved.count !== 1) {
@@ -411,6 +457,7 @@ export async function reviewAgentPurchase(
 
       for (const item of decision.items) {
         const currentItem = currentItems.get(item.purchaseItemId);
+
         if (!currentItem) {
           throw new PurchaseServiceError(
             "RECOMMENDATION_ITEMS_MISMATCH",
@@ -419,13 +466,17 @@ export async function reviewAgentPurchase(
         }
 
         const quantity = new Prisma.Decimal(item.quantity);
+
         const lineTotal = currentItem.unit_price
           .mul(quantity)
           .toDecimalPlaces(2);
+
         subtotal = subtotal.plus(lineTotal);
 
         await database.purchase_items.update({
-          where: { id: currentItem.id },
+          where: {
+            id: currentItem.id,
+          },
           data: {
             quantity,
             line_total: lineTotal,
@@ -434,11 +485,15 @@ export async function reviewAgentPurchase(
       }
 
       if (subtotal.greaterThan(maxMoney)) {
-        throw new RangeError("Total rekomendasi melebihi batas yang didukung");
+        throw new RangeError(
+          "Total rekomendasi melebihi batas yang didukung",
+        );
       }
 
       await database.purchases.update({
-        where: { id: purchaseId },
+        where: {
+          id: purchaseId,
+        },
         data: {
           subtotal,
           updated_at: reviewedAt,
@@ -467,7 +522,9 @@ export async function reviewAgentPurchase(
     }
 
     const reviewedPurchase = await database.purchases.findUnique({
-      where: { id: purchaseId },
+      where: {
+        id: purchaseId,
+      },
       select: purchaseSelect,
     });
 
