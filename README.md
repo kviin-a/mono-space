@@ -17,20 +17,22 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 
 ## Access Control
 
-- `OWNER` dapat mengakses seluruh data operasional dan keuangan, mengelola supplier dan bahan baku, menganalisis stok melalui AI, serta menyetujui atau menolak rekomendasi pembelian.
-- `STAFF` dapat mengakses data operasional yang diperlukan dan membuat pembelian berstatus `DRAFT`.
+- `OWNER` dapat mengakses seluruh data operasional dan keuangan, mengelola supplier, bahan baku, dan menu, menganalisis stok melalui AI, serta menyetujui atau menolak rekomendasi pembelian.
+- `STAFF` dapat membaca supplier, bahan baku, dan menu dengan data yang sesuai role, serta membuat pembelian berstatus `DRAFT`; seluruh mutasi supplier, bahan, dan menu hanya untuk `OWNER`.
 - Pembatasan dibuat di Route Handler dan service, bukan hanya pada UI. Staff tidak boleh menerima pembelian atau meninjau rekomendasi AI.
 - Data supplier sensitif, harga beli bahan, subtotal pembelian, dan nilai keuangan disembunyikan dari serializer staff.
-- Detail kontak supplier dan seluruh mutasi supplier, bahan baku, serta menu hanya tersedia untuk owner.
-- Supplier dan menu dengan histori direferensikan akan dinonaktifkan saat DELETE; bahan baku selalu dinonaktifkan untuk mempertahankan relasi stok dan histori.
+- Detail kontak supplier hanya tersedia untuk owner. Supplier dengan relasi bahan atau pembelian dinonaktifkan saat DELETE; tanpa relasi, supplier dapat dihapus permanen.
+- Bahan baku selalu dinonaktifkan saat DELETE untuk mempertahankan relasi inventory dan histori.
+- Menu dengan transaksi terkait dinonaktifkan saat DELETE. SKU dan nama menu yang telah dipakai dalam transaksi tidak dapat diubah; menu tanpa histori dapat dihapus.
 - Menu yang memiliki histori transaksi mempertahankan SKU dan nama yang tercatat melalui relasi; harga transaksi lama disimpan sebagai snapshot.
 
 ## AI Request Limits
 
 - Admin chat dibatasi 10 request per pengguna setiap 60 detik; analisis stok dibatasi 3 request per owner setiap 60 detik.
 - Chat pelanggan dibatasi 10 request per IP setiap 60 detik. Nilai IP berasal dari `x-real-ip` atau elemen terakhir `x-forwarded-for`; reverse proxy production harus menulis ulang header tersebut dan tidak meneruskan nilai client yang tidak tepercaya.
-- Counter disimpan secara atomik di tabel `api_rate_limits`, sehingga dibagi lintas instance aplikasi. Migration tabel diterapkan melalui `prisma migrate deploy`.
-- Pesan chat dibatasi hingga 12 pesan, 2.000 karakter per pesan, dan 8.000 karakter per percakapan. Limit yang terlampaui mengembalikan HTTP 429 dan header `Retry-After`.
+- Counter disimpan secara atomik di tabel `api_rate_limits`, sehingga dibagi lintas instance aplikasi. Limit tercapai mengembalikan HTTP 429 dan header `Retry-After`; jika storage limiter gagal, endpoint menolak request dengan HTTP 503.
+- Pesan chat dibatasi hingga 12 pesan, 2.000 karakter per pesan, dan 8.000 karakter per percakapan.
+- Sebelum deployment menerima traffic, jalankan `npx prisma migrate deploy` agar migration tabel limiter sudah diterapkan.
 
 ## Tech Stack
 
@@ -125,6 +127,8 @@ Untuk fitur Gemini, buat API key di Google AI Studio dan simpan hanya di `.env` 
 
 8. Buka `http://localhost:3000`. Halaman admin membaca data operasional dari database dan menampilkan empty state jika belum ada record; katalog customer tetap statis.
 
+Sebelum versi aplikasi yang memakai rate limiter menerima traffic production, terapkan migration terbaru ke database dengan `npx prisma migrate deploy`. Endpoint AI gagal-tertutup dengan HTTP 503 jika tabel limiter belum tersedia.
+
 ### Mencoba AI admin
 
 1. Login ke aplikasi dan buka [`http://localhost:3000/assistant`](http://localhost:3000/assistant).
@@ -133,7 +137,7 @@ Untuk fitur Gemini, buat API key di Google AI Studio dan simpan hanya di `.env` 
 
 Aturan chat admin: jawab dengan bahasa pesan terbaru (default Bahasa Indonesia), gunakan snapshot database untuk fakta operasional, dan nyatakan dengan jelas bila informasi tidak tersedia. Asisten tidak boleh mengarang stok, harga, supplier, waktu pengiriman, atau penjualan. Chat hanya menjelaskan dan menyarankan; chat tidak membuat atau menyetujui pembelian dan tidak mengubah stok. Riwayat percakapan hanya disimpan selama halaman terbuka.
 
-Instruksi tersebut membatasi perilaku model; pembatasan perubahan data chat juga diterapkan di backend karena endpoint chat tidak menyediakan tool tulis. Aksi analisis stok terpisah dan hanya dapat dijalankan oleh owner di sisi server. Staff dapat menggunakan chat operasional dan melihat snapshot stok tanpa data harga atau supplier; pembuatan rekomendasi hanya tersedia sebagai tool owner. Persetujuan atau penolakan rekomendasi tetap melalui endpoint owner-only.
+Instruksi tersebut membatasi perilaku model; pembatasan perubahan data chat juga diterapkan di backend karena endpoint chat tidak menyediakan tool tulis. Aksi analisis stok terpisah hanya dapat dijalankan OWNER, dengan pemeriksaan role di server. Konfirmasi di UI adalah bagian dari alur penggunaan, bukan mekanisme otorisasi server. Staff dapat menggunakan chat operasional dan melihat snapshot stok tanpa data harga atau supplier; pembuatan rekomendasi hanya tersedia sebagai tool owner. Persetujuan atau penolakan rekomendasi tetap melalui endpoint owner-only.
 
 ### Mencoba chat AI pelanggan
 
@@ -187,7 +191,7 @@ npm run agent:confirm
 
 Perintah ini meminta login owner (password tidak ditampilkan), menampilkan preview terbaru, lalu meminta frasa `BUAT PENDING APPROVAL` secara eksplisit. Preview dicek ulang di dalam transaksi; jika berubah, pembelian tidak dibuat. Perintah ini tidak menyetujui atau menerima pembelian.
 
-Tes integrasi pembelian memakai database terpisah. Buat database bernama `mono_space_test`, lalu buat `.env.test.local` dengan `DATABASE_URL` yang menunjuk ke database tersebut. Jangan gunakan database demo atau production. Tes akan menolak URL dengan nama database yang tidak berakhiran `_test` atau yang sama dengan database di `.env`.
+Tes integrasi memakai database terpisah. Buat database bernama `mono_space_test`, lalu buat `.env.test.local` dengan `DATABASE_URL` yang menunjuk ke database tersebut. Jangan gunakan database demo atau production. Runner memeriksa suffix `_test` dan menolak URL yang sama dengan database di `.env`.
 
 Jalankan tes integrasi:
 
@@ -195,7 +199,9 @@ Jalankan tes integrasi:
 npm run test:integration
 ```
 
-Perintah tersebut menerapkan migrasi yang masih tertunda hanya ke database tes, lalu menguji persetujuan pembelian dan penerimaan stok. Tes membuat data dengan ID unik dan membersihkan hanya data fixture tersebut.
+Perintah tersebut menerapkan migration yang tertunda hanya ke database tes, lalu menjalankan purchase workflow, dashboard, dan backend hardening tests. Hardening tests memeriksa update supplier/bahan/menu oleh OWNER, penolakan mutasi STAFF pada service, nonaktif/soft-delete untuk menjaga relasi dan histori, stok tidak berubah pada update bahan, pembelian STAFF tetap DRAFT, akses review/receive STAFF ditolak, serta response HTTP 429 dan limiter yang atomik saat request bersamaan. Fixture dibuat dengan suffix unik dan dibersihkan setelah tes.
+
+Catatan cakupan: integration tests saat ini memanggil service/database secara langsung; tes belum menjalankan semua Route Handler melalui HTTP dengan cookie sesi autentikasi nyata. Karena itu, belum ada verifikasi HTTP-level lengkap untuk kombinasi 401 tanpa sesi dan 403 STAFF pada setiap endpoint mutasi.
 
 ## Team Work Division
 
@@ -234,7 +240,7 @@ Status saat ini:
 Prioritas perbaikan UI admin untuk handoff:
 
 1. Sambungkan form tambah/edit dan tindakan stok ke endpoint database; jangan simpan perubahan admin hanya di browser.
-2. Lengkapi endpoint untuk penyesuaian stok, edit/nonaktifkan bahan dan pemasok, serta pengaturan yang memang dibutuhkan.
+2. Sambungkan form edit/nonaktifkan bahan, supplier, dan menu ke endpoint yang sudah tersedia; endpoint khusus penyesuaian stok dan pengaturan masih perlu dibuat jika dibutuhkan.
 3. Tambahkan pencatatan riwayat untuk aktivitas dan run Assistant jika halaman tersebut akan dipakai.
 4. Pertahankan empty/loading/error state, navigasi layar kecil, dan aksesibilitas kontrol setelah alur database dilengkapi.
 
@@ -272,27 +278,39 @@ Endpoint MVP:
 
 | Method | Endpoint | Kegunaan |
 | --- | --- | --- |
-| GET | `/api/ingredients` | Daftar bahan |
-| POST | `/api/ingredients` | Tambah bahan |
 | POST | `/api/auth/login` | Login dan membuat sesi |
 | GET | `/api/auth/me` | Memeriksa sesi aktif |
 | POST | `/api/auth/logout` | Mengakhiri sesi |
 | GET | `/api/dashboard` | Ringkasan inventaris, penjualan, pemakaian, pembelian terbuka, dan transaksi terbaru |
+| GET | `/api/ingredients` | Daftar bahan sesuai role |
+| POST | `/api/ingredients` | Tambah bahan (OWNER) |
+| PUT | `/api/ingredients/{id}` | Memperbarui data bahan tanpa mengubah stok (OWNER) |
+| DELETE | `/api/ingredients/{id}` | Menonaktifkan bahan dan mempertahankan histori (OWNER) |
 | GET | `/api/menu-items` | Daftar menu beserta resep bahan |
-| POST | `/api/menu-items` | Tambah menu dan resep bahan |
-| GET | `/api/suppliers` | Daftar supplier |
+| POST | `/api/menu-items` | Tambah menu dan resep bahan (OWNER) |
+| PUT | `/api/menu-items/{id}` | Mengganti data menu dan resep (OWNER) |
+| PATCH | `/api/menu-items/{id}` | Memperbarui sebagian data menu/resep (OWNER) |
+| DELETE | `/api/menu-items/{id}` | Menghapus menu tanpa histori atau menonaktifkan menu berhistori (OWNER) |
+| GET | `/api/suppliers` | Daftar supplier dengan data sesuai role |
+| POST | `/api/suppliers` | Tambah supplier (OWNER) |
+| PUT | `/api/suppliers/{id}` | Memperbarui supplier (OWNER) |
+| DELETE | `/api/suppliers/{id}` | Menghapus supplier tanpa relasi atau menonaktifkan supplier berelasi (OWNER) |
 | GET | `/api/purchases` | Daftar pembelian dan status penerimaan |
-| POST | `/api/purchases` | Membuat draft pembelian |
-| POST | `/api/purchases/{id}/receive` | Menerima draft dan menambah stok |
+| POST | `/api/purchases` | Membuat draft pembelian (OWNER/STAFF) |
+| POST | `/api/purchases/{id}/receive` | Menerima draft dan menambah stok (OWNER) |
 | GET | `/api/transactions` | Riwayat transaksi |
 | POST | `/api/transactions` | Membuat transaksi baru |
 | GET | `/api/alerts` | Daftar stok rendah |
-| POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi pending |
+| POST | `/api/agent/analyze` | Menganalisis stok dan membuat rekomendasi pending (OWNER) |
 | POST | `/api/agent/chat` | Chat admin streaming dengan snapshot data operasional |
 | POST | `/api/shop/chat` | Chat Gemini streaming untuk pelanggan, memakai katalog menu statis |
 | POST | `/api/agent/approve` | Mengedit, menyetujui, atau menolak rekomendasi |
 
-Endpoint inventori dan admin memerlukan sesi login. Endpoint chat pelanggan `/api/shop/chat` tidak memerlukan sesi admin; endpoint ini dibatasi 10 pesan per menit per alamat IP pada tiap instance server dan hanya menggunakan katalog menu statis. Endpoint autentikasi untuk login, pemeriksaan sesi, dan logout juga dapat dipanggil tanpa sesi. Cookie sesi bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat production. Pendaftaran publik tidak tersedia. Login memerlukan akun owner yang disiapkan lewat `.env` dan `npm run prisma:seed`.
+Endpoint inventori dan admin memerlukan sesi login; seluruh route mutasi yang tercantum menegakkan role di server. Endpoint chat pelanggan `/api/shop/chat` tidak memerlukan sesi admin, hanya memakai katalog menu statis, dan dibatasi 10 request per menit per IP. Chat admin dibatasi 10 request per menit per pengguna dan analisis owner dibatasi 3 request per menit per pengguna. Counter disimpan di database bersama antar-instance. Limit tercapai menghasilkan HTTP 429; kegagalan storage limiter menghasilkan HTTP 503.
+
+IP pelanggan dibaca dari `x-real-ip` atau elemen terakhir `x-forwarded-for`. Reverse proxy production wajib menulis ulang/menetapkan header ini dari koneksi yang dipercaya, bukan meneruskan nilai header arbitrer dari client. Jalankan migration `api_rate_limits` dengan `npx prisma migrate deploy` sebelum versi baru menerima traffic.
+
+Endpoint autentikasi untuk login, pemeriksaan sesi, dan logout juga dapat dipanggil tanpa sesi. Cookie sesi bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat production. Pendaftaran publik tidak tersedia. Login memerlukan akun owner yang disiapkan lewat `.env` dan `npm run prisma:seed`.
 
 Request `POST /api/auth/login` menggunakan JSON:
 
@@ -305,7 +323,7 @@ Request `POST /api/auth/login` menggunakan JSON:
 
 Login mengembalikan cookie sesi selama tujuh hari. Browser mengirim cookie itu otomatis untuk API berikutnya; gunakan `GET /api/auth/me` untuk memastikan sesi aktif dan `POST /api/auth/logout` untuk mengakhirinya.
 
-`POST /api/agent/chat` memerlukan sesi login dan menerima `messages` berupa 1–12 pesan ber-role `user` atau `assistant`, dengan pesan terakhir dari `user`. Endpoint mengirim snapshot database terbaru (maksimal 100 bahan, ringkasan pemakaian, penjualan, dan pembelian terbuka) ke Gemini, lalu mengembalikan balasan `text/plain` secara streaming. Instruksi model mengharuskan jawaban mengikuti bahasa pengguna, memakai snapshot saja untuk fakta operasional, menyebutkan data yang tidak tersedia, dan tidak mengarang stok, harga, supplier, waktu pengiriman, atau penjualan. Endpoint chat tidak menyediakan tool yang dapat menulis data; chat tidak mengubah stok maupun membuat atau menyetujui pembelian. Contoh body:
+`POST /api/agent/chat` memerlukan sesi login dan menerima `messages` berupa 1–12 pesan ber-role `user` atau `assistant`, dengan pesan terakhir dari `user`. Endpoint menggunakan tool baca-saja untuk mengambil fakta operasional sesuai role, lalu mengembalikan balasan `text/plain` secara streaming. Instruksi model mengharuskan jawaban mengikuti bahasa pengguna, memakai data tool saja untuk fakta operasional, menyebutkan data yang tidak tersedia, dan tidak mengarang stok, harga, supplier, waktu pengiriman, atau penjualan. Endpoint dibatasi 10 request per menit per pengguna dan tidak menyediakan tool yang dapat menulis data; chat tidak mengubah stok maupun membuat atau menyetujui pembelian. Jika limit tercapai, endpoint mengembalikan HTTP 429; jika limiter tidak tersedia, endpoint mengembalikan HTTP 503. Contoh body:
 
 ```json
 {
@@ -317,19 +335,21 @@ Login mengembalikan cookie sesi selama tujuh hari. Browser mengirim cookie itu o
 
 UI dapat mengirim riwayat percakapan sebelumnya bersama pesan terbaru. Pembuatan rekomendasi pembelian terpisah melalui `POST /api/agent/analyze` dan memerlukan tindakan konfirmasi di UI; hasilnya berstatus menunggu persetujuan owner.
 
-`POST /api/shop/chat` menerima riwayat `messages` dan `locale` (`en` atau `id`). Berbeda dari respons JSON API lainnya, endpoint ini mengembalikan teks `text/plain` secara streaming agar UI dapat menampilkan potongan balasan saat tersedia. Endpoint memakai katalog menu statis, tidak membaca data stok/database, dan tidak membuat pesanan. Konfigurasi `GOOGLE_GENERATIVE_AI_API_KEY` tetap diperlukan.
+`POST /api/shop/chat` menerima riwayat `messages` dan `locale` (`en` atau `id`). Berbeda dari respons JSON API lainnya, endpoint ini mengembalikan teks `text/plain` secara streaming agar UI dapat menampilkan potongan balasan saat tersedia. Endpoint memakai katalog menu statis, tidak membaca data stok/database, dan tidak membuat pesanan. Batasnya 10 request per menit per IP, dengan HTTP 429 saat limit tercapai dan HTTP 503 jika limiter database tidak tersedia. Konfigurasi `GOOGLE_GENERATIVE_AI_API_KEY` tetap diperlukan; API key hanya digunakan server.
 
 `GET /api/alerts` menghitung peringatan dari stok bahan aktif: stok `0` atau kurang berstatus `OUT_OF_STOCK`; stok positif yang sama dengan atau di bawah batas minimum berstatus `LOW_STOCK`. Jika baris inventory belum ada, stok dihitung `0`. Endpoint ini tidak menyimpan alert ke tabel `stock_alerts`.
 
-`GET /api/dashboard` memerlukan sesi login dan mengembalikan ringkasan dari database untuk dashboard admin. Rentang hari kalender memakai zona waktu `Asia/Jakarta`: penjualan harian untuk hari ini dan enam hari sebelumnya, serta rata-rata pemakaian bahan dari pergerakan `SALE_OUT` selama 14 hari. Bahan kritis ditentukan dari estimasi persediaan paling lama dua hari; nilai uang dikirim sebagai string desimal. Endpoint ini hanya membaca data.
+`GET /api/dashboard` memerlukan sesi login dan mengembalikan ringkasan dari database untuk dashboard admin sesuai role. Rentang hari kalender memakai zona waktu `Asia/Jakarta`: penjualan harian untuk hari ini dan enam hari sebelumnya, serta rata-rata pemakaian bahan dari pergerakan `SALE_OUT` selama 14 hari. Bahan kritis ditentukan dari estimasi persediaan paling lama dua hari. OWNER menerima nilai keuangan sebagai string desimal; nilai tersebut dihilangkan untuk STAFF. Endpoint ini hanya membaca data.
 
-`GET /api/transactions` mengembalikan riwayat transaksi terbaru beserta item menu, kuantitas, harga satuan, dan subtotal item.
+`GET /api/transactions` mengembalikan riwayat terbaru dan item menu. OWNER juga menerima total, harga satuan, dan subtotal; serializer STAFF menyembunyikan nilai-nilai keuangan tersebut.
 
-`POST /api/menu-items` membuat menu beserta resepnya secara atomik. Setiap resep harus berisi minimal satu bahan aktif; `ingredientId` dapat dikirim sebagai string dan `quantity` harus positif dengan maksimal tiga angka desimal. `npm run prisma:seed` hanya menyiapkan kategori referensi dan akun owner opsional; seed tidak membuat bahan, pemasok, menu, transaksi, atau pembelian demo.
+Mutasi `/api/menu-items` hanya dapat dilakukan OWNER. POST membuat menu beserta resep secara atomik; setiap resep harus berisi minimal satu bahan aktif dan quantity positif dengan maksimal tiga angka desimal. PUT mengganti data lengkap, sedangkan PATCH menerima perubahan sebagian; penggantian resep berlangsung dalam transaksi database. Transaksi lama menyimpan harga saat penjualan. Untuk menjaga nama/SKU historis, keduanya tidak dapat diubah bila menu sudah memiliki transaksi; DELETE menonaktifkan menu tersebut. `npm run prisma:seed` hanya menyiapkan kategori referensi dan akun owner opsional; seed tidak membuat bahan, pemasok, menu, transaksi, atau pembelian demo.
+
+Mutasi `/api/suppliers` dan `/api/ingredients` juga hanya dapat dilakukan OWNER. Supplier yang masih direferensikan bahan atau pembelian dinonaktifkan saat DELETE agar relasi histori tetap ada. Bahan baku dinonaktifkan dan tidak dihapus permanen; UPDATE-nya tidak mengubah kuantitas stok. STAFF hanya dapat membaca endpoint GET dengan data yang dibatasi role.
 
 `POST /api/purchases` menyimpan pembelian berstatus `DRAFT` dan tidak mengubah stok. Setelah barang benar-benar diterima, panggil `POST /api/purchases/{id}/receive`; status, inventory, dan pergerakan stok `PURCHASE_IN` diperbarui dalam satu transaksi database. Penerimaan hanya dapat dilakukan sekali untuk setiap draft.
 
-`POST /api/agent/analyze` memakai Gemini untuk membuat ringkasan berdasarkan satu pemanggilan tool baca-saja `get_stock_snapshot`. Pembuatan rekomendasinya tetap deterministik: bahan aktif di bawah stok minimum direkomendasikan sebanyak selisih untuk kembali ke batas minimum. Bahan tanpa supplier aktif, tanpa harga beli, atau yang sudah ada dalam pembelian terbuka dilewati. Agent menyimpan rekomendasi sebagai pembelian `PENDING_APPROVAL`; belum ada stok yang berubah. Di UI, tindakan ini memerlukan konfirmasi. Namun endpoint saat ini hanya memeriksa sesi login, belum memverifikasi konfirmasi di server atau membatasi tindakan analisis ke owner. Endpoint `POST /api/agent/approve` hanya dapat dipakai owner: `EDIT` memperbarui jumlah dan tetap menunggu, `APPROVE` mengubah status menjadi `DRAFT`, dan `REJECT` membatalkan rekomendasi. Stok baru bertambah setelah pembelian berstatus `DRAFT` diterima.
+`POST /api/agent/analyze` hanya dapat diakses OWNER; STAFF ditolak di server dengan HTTP 403. Endpoint memakai Gemini untuk merangkum snapshot stok dan pratinjau rekomendasi. Pembuatan rekomendasi tetap deterministik: bahan aktif di bawah stok minimum direkomendasikan sebanyak selisih untuk kembali ke batas minimum. Bahan tanpa supplier aktif, tanpa harga beli, atau yang sudah ada dalam pembelian terbuka dilewati. Jika ada rekomendasi yang valid, agent dapat menyimpannya sebagai pembelian `PENDING_APPROVAL`; stok belum berubah. Tombol konfirmasi di UI memulai alur ini, tetapi konfirmasi tersebut bukan syarat tambahan yang diverifikasi server; otorisasi server tetap berdasarkan role OWNER. Endpoint ini dibatasi 3 request per menit per pengguna. Endpoint `POST /api/agent/approve` juga hanya dapat dipakai owner: `EDIT` memperbarui jumlah dan tetap menunggu, `APPROVE` mengubah status menjadi `DRAFT`, dan `REJECT` membatalkan rekomendasi. Stok baru bertambah setelah pembelian berstatus `DRAFT` diterima.
 
 Request `POST /api/transactions` menggunakan JSON:
 
@@ -363,7 +383,7 @@ Request `POST /api/ingredients` menggunakan JSON:
 }
 ```
 
-`sku`, `name`, dan `unit` wajib diisi. ID kategori dan supplier bersifat opsional; angka stok dan harga default ke `0`. Jika `initialQuantity` lebih dari `0`, API juga mencatat pergerakan stok awal.
+`sku`, `name`, dan `unit` wajib diisi. ID kategori dan supplier bersifat opsional; angka stok awal dan harga default ke `0`. Endpoint mutasi bahan hanya untuk OWNER. `PUT /api/ingredients/{id}` memvalidasi SKU, kategori, supplier, minimum stock, dan purchase price; payload update tidak menerima `initialQuantity` atau quantity inventory. DELETE menonaktifkan bahan sehingga relasi resep, inventory, pergerakan stok, dan pembelian tetap tersimpan.
 
 Nama enum yang disepakati:
 
