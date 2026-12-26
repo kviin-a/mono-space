@@ -1,3 +1,4 @@
+
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -20,6 +21,7 @@ function groupOpenPurchaseItems(
     purchaseId: item.purchases.id,
     status: item.purchases.status,
   }));
+
   return indexOpenPurchaseRecords(records);
 }
 
@@ -68,7 +70,10 @@ export async function getStockSnapshot() {
       },
     },
   });
-  const openPurchasesByIngredient = groupOpenPurchaseItems(openPurchaseItems);
+
+  const openPurchasesByIngredient =
+    groupOpenPurchaseItems(openPurchaseItems);
+
   const lowStock = ingredients.flatMap((ingredient) => {
     const currentQuantity =
       ingredient.inventory?.quantity ?? new Prisma.Decimal(0);
@@ -79,15 +84,18 @@ export async function getStockSnapshot() {
 
     const openPurchases =
       openPurchasesByIngredient.get(ingredient.id.toString()) ?? [];
-    return [{
-      sku: ingredient.sku,
-      name: ingredient.name,
-      unit: ingredient.unit,
-      currentQuantity: currentQuantity.toString(),
-      minimumStock: ingredient.minimum_stock.toString(),
-      alreadyIncludedInOpenPurchase: openPurchases.length > 0,
-      openPurchases,
-    }];
+
+    return [
+      {
+        sku: ingredient.sku,
+        name: ingredient.name,
+        unit: ingredient.unit,
+        currentQuantity: currentQuantity.toString(),
+        minimumStock: ingredient.minimum_stock.toString(),
+        alreadyIncludedInOpenPurchase: openPurchases.length > 0,
+        openPurchases,
+      },
+    ];
   });
 
   return {
@@ -124,6 +132,7 @@ export async function getStockRecommendationPreview() {
     },
     orderBy: { id: "asc" },
   });
+
   const openPurchaseItems = await prisma.purchase_items.findMany({
     where: {
       purchases: {
@@ -142,7 +151,10 @@ export async function getStockRecommendationPreview() {
       },
     },
   });
-  const openPurchasesByIngredient = groupOpenPurchaseItems(openPurchaseItems);
+
+  const openPurchasesByIngredient =
+    groupOpenPurchaseItems(openPurchaseItems);
+
   const recommendationIngredients: StockRecommendationIngredient[] =
     ingredients.map((ingredient) => ({
       id: ingredient.id,
@@ -202,26 +214,29 @@ export async function analyzeStockAndCreateRecommendations(
         orderBy: { id: "asc" },
       });
 
-      const openPurchaseItems = await database.purchase_items.findMany({
-        where: {
-          purchases: {
-            is: {
-              status: { in: ["DRAFT", "PENDING_APPROVAL"] },
+      const openPurchaseItems =
+        await database.purchase_items.findMany({
+          where: {
+            purchases: {
+              is: {
+                status: { in: ["DRAFT", "PENDING_APPROVAL"] },
+              },
             },
           },
-        },
-        select: {
-          ingredient_id: true,
-          purchases: {
-            select: {
-              id: true,
-              status: true,
+          select: {
+            ingredient_id: true,
+            purchases: {
+              select: {
+                id: true,
+                status: true,
+              },
             },
           },
-        },
-      });
+        });
+
       const openPurchasesByIngredient =
         groupOpenPurchaseItems(openPurchaseItems);
+
       const preview = buildStockRecommendationPreview(
         ingredients.map((ingredient) => ({
           id: ingredient.id,
@@ -242,6 +257,7 @@ export async function analyzeStockAndCreateRecommendations(
         })),
         openPurchasesByIngredient,
       );
+
       if (
         expectedPreview &&
         !stockRecommendationPreviewsMatch(preview, expectedPreview)
@@ -254,6 +270,7 @@ export async function analyzeStockAndCreateRecommendations(
       for (const group of preview.recommendations) {
         const supplierId = BigInt(group.supplier.id);
         const subtotal = new Prisma.Decimal(group.subtotal);
+
         const createdPurchase = await database.purchases.create({
           data: {
             supplier_id: supplierId,
@@ -291,41 +308,56 @@ export async function analyzeStockAndCreateRecommendations(
           },
         });
 
+        // Membuat indeks pencarian bahan berdasarkan ID.
+        const itemsByIngredient = new Map<
+          string,
+          (typeof group.items)[number]
+        >(
+          group.items.map((item) => [
+            item.ingredientId,
+            item,
+          ]),
+        );
+
         recommendations.push({
           purchaseId: createdPurchase.id.toString(),
           status: "PENDING_APPROVAL" as const,
+
           supplier: {
             id: supplierId.toString(),
             name: group.supplier.name,
           },
+
           subtotal: subtotal.toString(),
-          items: createdPurchase.purchase_items.map((purchaseItem) => {
-            const item = group.items.find(
-              (candidate) =>
-                candidate.ingredientId ===
-                purchaseItem.ingredients.id.toString(),
-            );
 
-            if (!item) {
-              throw new Error(
-                "Created recommendation item could not be matched",
-              );
-            }
+          items: createdPurchase.purchase_items.map(
+            (purchaseItem) => {
+              const ingredientId =
+                purchaseItem.ingredients.id.toString();
 
-            return {
-              purchaseItemId: purchaseItem.id.toString(),
-              ingredientId: purchaseItem.ingredients.id.toString(),
-              sku: purchaseItem.ingredients.sku,
-              name: purchaseItem.ingredients.name,
-              unit: purchaseItem.ingredients.unit,
-              currentQuantity: item.currentQuantity,
-              minimumStock: item.minimumStock,
-              quantity: purchaseItem.quantity.toString(),
-              unitPrice: purchaseItem.unit_price.toString(),
-              lineTotal: purchaseItem.line_total.toString(),
-              reason: item.reason,
-            };
-          }),
+              const item = itemsByIngredient.get(ingredientId);
+
+              if (!item) {
+                throw new Error(
+                  "Created recommendation item could not be matched",
+                );
+              }
+
+              return {
+                purchaseItemId: purchaseItem.id.toString(),
+                ingredientId,
+                sku: purchaseItem.ingredients.sku,
+                name: purchaseItem.ingredients.name,
+                unit: purchaseItem.ingredients.unit,
+                currentQuantity: item.currentQuantity,
+                minimumStock: item.minimumStock,
+                quantity: purchaseItem.quantity.toString(),
+                unitPrice: purchaseItem.unit_price.toString(),
+                lineTotal: purchaseItem.line_total.toString(),
+                reason: item.reason,
+              };
+            },
+          ),
         });
       }
 
@@ -336,6 +368,8 @@ export async function analyzeStockAndCreateRecommendations(
           "Analisis aturan stok selesai; rekomendasi menunggu persetujuan owner",
       };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    },
   );
 }

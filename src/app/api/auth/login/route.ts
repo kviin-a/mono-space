@@ -1,6 +1,13 @@
+
 import { prisma } from "@/lib/prisma";
 import { createLoginSession } from "@/lib/auth";
+import { getRequestOrigin } from "@/lib/auth";
 import { verifyPassword } from "@/lib/password";
+import {
+  isLoginBlocked,
+  recordFailedLogin,
+  clearLoginFailures,
+} from "@/lib/login-rate-limit";
 
 const dummyPasswordHash =
   "scrypt$32768$8$1$00000000000000000000000000000000$" +
@@ -21,17 +28,19 @@ function isFormSubmission(request: Request) {
 
 function hasSameOrigin(request: Request) {
   const origin = request.headers.get("origin");
-  if (origin) {
-    try {
-      if (new URL(origin).origin === new URL(request.url).origin) {
-        return true;
-      }
-    } catch {
-      // Fall through to the browser's fetch metadata check.
-    }
+
+  if (!origin) {
+    return false;
   }
 
-  return request.headers.get("sec-fetch-site") === "same-origin";
+  try {
+    return (
+      new URL(origin).origin ===
+      getRequestOrigin(request)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function errorResponse(
@@ -39,7 +48,14 @@ function errorResponse(
   status: number,
   code: string,
   message: string,
+  retryAfter?: number,
 ) {
+  const headers: HeadersInit = {};
+
+  if (retryAfter !== undefined) {
+    headers["Retry-After"] = String(retryAfter);
+  }
+
   if (isFormSubmission(request)) {
     return Response.redirect(
       new URL(`/login?error=${encodeURIComponent(code)}`, request.url),
@@ -49,12 +65,13 @@ function errorResponse(
 
   return Response.json(
     { success: false, error: { code, message } },
-    { status },
+    { status, headers },
   );
 }
 
 export async function POST(request: Request) {
   const formSubmission = isFormSubmission(request);
+
   if (formSubmission && !hasSameOrigin(request)) {
     return Response.json(
       {
@@ -96,7 +113,9 @@ export async function POST(request: Request) {
 
   if (
     !isRecord(body) ||
-    Object.keys(body).some((key) => !["email", "password"].includes(key))
+    Object.keys(body).some(
+      (key) => !["email", "password"].includes(key),
+    )
   ) {
     return errorResponse(
       request,
@@ -122,8 +141,23 @@ export async function POST(request: Request) {
     );
   }
 
+  const email = body.email.trim().toLowerCase();
+
   try {
-    const email = body.email.trim().toLowerCase();
+    // 1. Periksa apakah email sedang diblokir.
+    const blockStatus = await isLoginBlocked(email);
+
+    if (blockStatus.blocked) {
+      return errorResponse(
+        request,
+        429,
+        "LOGIN_RATE_LIMITED",
+        "Terlalu banyak percobaan login. Coba lagi setelah 15 menit.",
+        blockStatus.retryAfter,
+      );
+    }
+
+    // 2. Cari akun.
     const user = await prisma.users.findUnique({
       where: { email },
       select: {
@@ -135,12 +169,27 @@ export async function POST(request: Request) {
         is_active: true,
       },
     });
+
+    // 3. Verifikasi password.
     const passwordMatches = await verifyPassword(
       body.password,
       user?.password_hash ?? dummyPasswordHash,
     );
 
+    // 4. Catat login gagal.
     if (!user || !user.is_active || !passwordMatches) {
+      const failure = await recordFailedLogin(email);
+
+      if (failure.blocked) {
+        return errorResponse(
+          request,
+          429,
+          "LOGIN_RATE_LIMITED",
+          "Terlalu banyak percobaan login. Akun dibatasi selama 15 menit.",
+          failure.retryAfter,
+        );
+      }
+
       return errorResponse(
         request,
         401,
@@ -149,8 +198,13 @@ export async function POST(request: Request) {
       );
     }
 
+    // 5. Hapus riwayat kegagalan login.
+    await clearLoginFailures(email);
+
+    // 6. Buat session.
     await createLoginSession(user.id);
 
+    // 7. Respons login berhasil.
     if (formSubmission) {
       return Response.redirect(new URL("/", request.url), 303);
     }
@@ -167,6 +221,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("POST /api/auth/login failed:", error);
+
     return errorResponse(
       request,
       500,

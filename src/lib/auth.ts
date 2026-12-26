@@ -18,6 +18,24 @@ export type AuthResult =
   | { user: AuthenticatedUser }
   | { response: Response };
 
+export function getRequestOrigin(request: Request): string {
+  const forwardedProto = request.headers.get("x-forwarded-proto");
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const host = request.headers.get("host");
+
+  const protocol =
+    forwardedProto?.split(",")[0].trim() ||
+    new URL(request.url).protocol.replace(":", "");
+  const hostname =
+    forwardedHost?.split(",")[0].trim() || host || new URL(request.url).host;
+
+  try {
+    return new URL(`${protocol}://${hostname}`).origin;
+  } catch {
+    return new URL(request.url).origin;
+  }
+}
+
 function hashSessionToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -76,7 +94,7 @@ export async function requireAuthenticatedUser(
 
     if (origin) {
       try {
-        if (new URL(origin).origin !== new URL(request.url).origin) {
+        if (new URL(origin).origin !== getRequestOrigin(request)) {
           return {
             response: authError(
               403,

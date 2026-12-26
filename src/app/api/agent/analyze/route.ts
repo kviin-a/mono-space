@@ -1,3 +1,4 @@
+
 import { requireAuthenticatedUser } from "@/lib/auth";
 import { analyzeStockWithGemini } from "@/agents/gemini-stock-agent";
 import {
@@ -18,9 +19,20 @@ function errorResponse(
 }
 
 export async function POST(request: Request) {
+  // 1. Periksa autentikasi pengguna
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  // 2. Khusus OWNER
+  if (auth.user.role !== "OWNER") {
+    return errorResponse(
+      403,
+      "FORBIDDEN",
+      "Akses ditolak. Fitur analisis AI hanya dapat digunakan oleh OWNER.",
+    );
+  }
+
+  // 3. Periksa konfigurasi Gemini
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
     return errorResponse(
       503,
@@ -38,6 +50,7 @@ export async function POST(request: Request) {
       .startsWith("en")
       ? "en"
       : "id";
+
     const data = await analyzeStockWithGemini(auth.user.id, locale);
 
     return Response.json({
@@ -47,6 +60,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const failure = getGeminiErrorResponse(error);
+
     console.error("POST /api/agent/analyze failed:", {
       errorName: error instanceof Error ? error.name : typeof error,
       detail: getSafeGeminiErrorMessage(error),
@@ -58,7 +72,9 @@ export async function POST(request: Request) {
       failure.status,
       failure.code,
       failure.message,
-      failure.retryAfter ? { "Retry-After": failure.retryAfter } : undefined,
+      failure.retryAfter
+        ? { "Retry-After": failure.retryAfter }
+        : undefined,
     );
   }
 }
