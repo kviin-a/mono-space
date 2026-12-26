@@ -21,7 +21,6 @@ export async function isLoginBlocked(email: string) {
   const record = await prisma.login_rate_limits.findUnique({
     where: { email_hash: emailHash },
     select: {
-      failed_attempts: true,
       locked_until: true,
     },
   });
@@ -49,7 +48,15 @@ export async function isLoginBlocked(email: string) {
 }
 
 /**
- * Mencatat satu percobaan login gagal secara atomik.
+ * Mencatat kegagalan login secara atomik.
+ *
+ * Urutan assignment penting:
+ * 1. failed_attempts
+ * 2. window_started_at
+ * 3. locked_until
+ *
+ * Hal ini untuk menghindari pembacaan nilai
+ * yang sudah berubah pada assignment berikutnya.
  */
 export async function recordFailedLogin(email: string) {
   const emailHash = hashEmail(email);
@@ -70,35 +77,43 @@ export async function recordFailedLogin(email: string) {
       NOW()
     )
     ON DUPLICATE KEY UPDATE
-      locked_until = CASE
-        WHEN locked_until > NOW()
-          THEN locked_until
-        WHEN window_started_at <= DATE_SUB(
-          NOW(), INTERVAL 15 MINUTE
-        )
-          THEN NULL
-        WHEN failed_attempts >= 4
-          THEN DATE_ADD(NOW(), INTERVAL 15 MINUTE)
-        ELSE NULL
-      END,
-      window_started_at = CASE
-        WHEN locked_until > NOW()
-          THEN window_started_at
-        WHEN window_started_at <= DATE_SUB(
-          NOW(), INTERVAL 15 MINUTE
-        )
-          THEN NOW()
-        ELSE window_started_at
-      END,
+
       failed_attempts = CASE
         WHEN locked_until > NOW()
           THEN failed_attempts
+
         WHEN window_started_at <= DATE_SUB(
-          NOW(), INTERVAL 15 MINUTE
+          NOW(), INTERVAL ${WINDOW_MINUTES} MINUTE
         )
           THEN 1
+
         ELSE failed_attempts + 1
       END,
+
+      window_started_at = CASE
+        WHEN locked_until > NOW()
+          THEN window_started_at
+
+        WHEN window_started_at <= DATE_SUB(
+          NOW(), INTERVAL ${WINDOW_MINUTES} MINUTE
+        )
+          THEN NOW()
+
+        ELSE window_started_at
+      END,
+
+      locked_until = CASE
+        WHEN locked_until > NOW()
+          THEN locked_until
+
+        WHEN failed_attempts >= ${MAX_FAILED_ATTEMPTS}
+          THEN DATE_ADD(
+            NOW(), INTERVAL ${LOCK_MINUTES} MINUTE
+          )
+
+        ELSE NULL
+      END,
+
       updated_at = NOW()
   `;
 
@@ -111,7 +126,7 @@ export async function recordFailedLogin(email: string) {
 export async function clearLoginFailures(email: string) {
   const emailHash = hashEmail(email);
 
-  await prisma.login_rate_limits.deleteMany({   
+  await prisma.login_rate_limits.deleteMany({
     where: {
       email_hash: emailHash,
     },
