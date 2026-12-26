@@ -15,6 +15,15 @@ MONO_SPACE adalah aplikasi manajemen stok dan inventori berbasis web yang memban
 - Endpoint uji Gemini admin yang tidak mengakses database inventori.
 - Tes integrasi memakai fixture sintetis pada database khusus yang terisolasi.
 
+## Access Control
+
+- `OWNER` dapat mengakses seluruh data operasional dan keuangan, mengelola supplier dan bahan baku, menganalisis stok melalui AI, serta menyetujui atau menolak rekomendasi pembelian.
+- `STAFF` dapat mengakses data operasional yang diperlukan dan membuat pembelian berstatus `DRAFT`.
+- Pembatasan dibuat di Route Handler dan service, bukan hanya pada UI. Staff tidak boleh menerima pembelian atau meninjau rekomendasi AI.
+- Data supplier sensitif, harga beli bahan, subtotal pembelian, dan nilai keuangan disembunyikan dari serializer staff.
+- Detail kontak supplier, endpoint mutasi supplier, dan mutasi bahan baku hanya tersedia untuk owner.
+- Update dan delete supplier/bahan baku belum memiliki Route Handler khusus pada versi ini; operasinya perlu ditambahkan sebelum fitur tersebut dianggap tersedia.
+
 ## Tech Stack
 
 - Next.js 16.5.3
@@ -116,7 +125,7 @@ Untuk fitur Gemini, buat API key di Google AI Studio dan simpan hanya di `.env` 
 
 Aturan chat admin: jawab dengan bahasa pesan terbaru (default Bahasa Indonesia), gunakan snapshot database untuk fakta operasional, dan nyatakan dengan jelas bila informasi tidak tersedia. Asisten tidak boleh mengarang stok, harga, supplier, waktu pengiriman, atau penjualan. Chat hanya menjelaskan dan menyarankan; chat tidak membuat atau menyetujui pembelian dan tidak mengubah stok. Riwayat percakapan hanya disimpan selama halaman terbuka.
 
-Instruksi tersebut membatasi perilaku model; pembatasan perubahan data chat juga diterapkan di backend karena endpoint chat tidak menyediakan tool tulis. Aksi analisis stok terpisah dan saat ini endpoint-nya hanya mewajibkan sesi login. Konfirmasi ada di UI, tetapi belum diverifikasi sebagai syarat oleh server dan endpoint analisis belum memeriksa peran owner. Persetujuan atau penolakan rekomendasi tetap melalui endpoint owner-only.
+Instruksi tersebut membatasi perilaku model; pembatasan perubahan data chat juga diterapkan di backend karena endpoint chat tidak menyediakan tool tulis. Aksi analisis stok terpisah dan hanya dapat dijalankan oleh owner di sisi server. Staff dapat menggunakan chat operasional dan melihat snapshot stok tanpa data harga atau supplier; pembuatan rekomendasi hanya tersedia sebagai tool owner. Persetujuan atau penolakan rekomendasi tetap melalui endpoint owner-only.
 
 ### Mencoba chat AI pelanggan
 

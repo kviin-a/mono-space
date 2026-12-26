@@ -23,7 +23,7 @@ const inventoryItemSchema = z.object({
   unit: z.string(),
   currentQuantity: z.string(),
   minimumStock: z.string(),
-  purchasePrice: z.string(),
+  purchasePrice: z.string().optional(),
   dailyUsageAverage: z.string(),
   daysOfCover: z.string().nullable(),
   status: z.enum(["OUT_OF_STOCK", "CRITICAL", "LOW_STOCK", "NORMAL"]),
@@ -38,11 +38,11 @@ const dashboardDataSchema = z.object({
     ingredientsBelowMinimum: z.number().int().nonnegative(),
     criticalIngredients: z.number().int().nonnegative(),
     outOfStockIngredients: z.number().int().nonnegative(),
-    inventoryValue: z.string(),
+    inventoryValue: z.string().optional(),
     today: z.object({
       transactions: z.number().int().nonnegative(),
-      revenue: z.string(),
-      averageTransaction: z.string(),
+      revenue: z.string().optional(),
+      averageTransaction: z.string().optional(),
     }),
   }),
   inventory: z.array(inventoryItemSchema),
@@ -50,7 +50,7 @@ const dashboardDataSchema = z.object({
     z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       transactions: z.number().int().nonnegative(),
-      revenue: z.string(),
+      revenue: z.string().optional(),
     }),
   ),
   usageByIngredient: z.array(
@@ -77,7 +77,7 @@ const dashboardDataSchema = z.object({
         "TRANSFER",
         "OTHER",
       ]),
-      totalAmount: z.string(),
+      totalAmount: z.string().optional(),
       itemCount: z.number().int().nonnegative(),
     }),
   ),
@@ -86,11 +86,11 @@ const dashboardDataSchema = z.object({
       id: z.string(),
       date: z.string().datetime(),
       status: z.enum(["DRAFT", "PENDING_APPROVAL"]),
-      subtotal: z.string(),
+      subtotal: z.string().optional(),
       supplier: z.object({
         id: z.string(),
         name: z.string(),
-      }),
+      }).optional(),
       itemCount: z.number().int().nonnegative(),
     }),
   ),
@@ -301,7 +301,9 @@ export function OverviewDashboard() {
   );
   const maximumDailySales = Math.max(
     0,
-    ...dashboard.salesByDay.map((item) => Number(item.revenue)),
+    ...dashboard.salesByDay.map((item) =>
+      item.revenue ? Number(item.revenue) : 0,
+    ),
   );
   const salesPeriodStart = dashboard.salesByDay[0]?.date;
   const salesPeriodEnd =
@@ -437,7 +439,9 @@ export function OverviewDashboard() {
               {translate("Inventory value")}
             </p>
             <p className="mt-sm font-mono text-mono-lg">
-              {formatCurrency(dashboard.summary.inventoryValue)}
+              {dashboard.summary.inventoryValue
+                ? formatCurrency(dashboard.summary.inventoryValue)
+                : "—"}
             </p>
           </div>
         </Surface>
@@ -447,11 +451,16 @@ export function OverviewDashboard() {
               {translate("Sales today")}
             </p>
             <p className="mt-sm font-mono text-mono-lg">
-              {formatCurrency(dashboard.summary.today.revenue)}
+              {dashboard.summary.today.revenue
+                ? formatCurrency(dashboard.summary.today.revenue)
+                : "—"}
             </p>
             <p className="mt-xs text-body-sm text-text-muted">
               {dashboard.summary.today.transactions} {translate("transactions")} ·{" "}
-              {translate("average")} {formatCurrency(dashboard.summary.today.averageTransaction)}
+              {translate("average")}{" "}
+              {dashboard.summary.today.averageTransaction
+                ? formatCurrency(dashboard.summary.today.averageTransaction)
+                : "—"}
             </p>
           </div>
         </Surface>
@@ -564,7 +573,10 @@ export function OverviewDashboard() {
                   >
                     <div>
                       <p className="font-mono text-mono-sm">
-                        #{purchase.id} · {purchase.supplier.name}
+                        #{purchase.id}
+                        {purchase.supplier
+                          ? ` · ${purchase.supplier.name}`
+                          : ""}
                       </p>
                       <p className="mt-xs text-body-sm text-text-muted">
                         {purchase.itemCount} {translate("items")} ·{" "}
@@ -584,7 +596,9 @@ export function OverviewDashboard() {
                         )}
                       </StatusBadge>
                       <span className="font-mono text-mono-sm">
-                        {formatCurrency(purchase.subtotal)}
+                        {purchase.subtotal
+                          ? formatCurrency(purchase.subtotal)
+                          : "—"}
                       </span>
                     </div>
                   </div>
@@ -618,7 +632,9 @@ export function OverviewDashboard() {
                       </p>
                     </div>
                     <span className="shrink-0 font-mono text-mono-sm">
-                      {formatCurrency(transaction.totalAmount)}
+                      {transaction.totalAmount
+                        ? formatCurrency(transaction.totalAmount)
+                        : "—"}
                     </span>
                   </div>
                 ))}
@@ -693,7 +709,7 @@ export function OverviewDashboard() {
                 aria-label={translate("Daily sales for the last 7 days")}
               >
                 {dashboard.salesByDay.map((day) => {
-                  const revenue = Number(day.revenue);
+                  const revenue = day.revenue ? Number(day.revenue) : 0;
                   const height =
                     maximumDailySales > 0
                       ? (revenue / maximumDailySales) * 100
@@ -702,7 +718,9 @@ export function OverviewDashboard() {
                     <div
                       key={day.date}
                       className="flex h-full flex-1 flex-col items-center justify-end gap-xs"
-                      title={`${formatDate(day.date, locale)} · ${formatCurrency(day.revenue)} · ${day.transactions} ${translate("transactions")}`}
+                      title={`${formatDate(day.date, locale)} · ${
+                        day.revenue ? formatCurrency(day.revenue) : "—"
+                      } · ${day.transactions} ${translate("transactions")}`}
                     >
                       <span
                         className="block w-6 rounded-t bg-olive"

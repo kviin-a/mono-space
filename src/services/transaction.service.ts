@@ -10,6 +10,8 @@ export type TransactionPaymentMethod =
   | "TRANSFER"
   | "OTHER";
 
+export type TransactionViewerRole = "OWNER" | "STAFF";
+
 export type CreateTransactionInput = {
   paymentMethod: TransactionPaymentMethod;
   notes: string | null;
@@ -63,14 +65,21 @@ type TransactionRecord = Prisma.transactionsGetPayload<{
   select: typeof transactionSelect;
 }>;
 
-function serializeTransaction(transaction: TransactionRecord) {
+function serializeTransaction(
+  transaction: TransactionRecord,
+  role: TransactionViewerRole,
+) {
+  const isOwner = role === "OWNER";
+
   return {
     id: transaction.id.toString(),
     code: transaction.transaction_code,
     transactionDate: transaction.transaction_date.toISOString(),
     paymentMethod: transaction.payment_method,
     status: transaction.status,
-    totalAmount: transaction.total_amount.toString(),
+    ...(isOwner && {
+      totalAmount: transaction.total_amount.toString(),
+    }),
     notes: transaction.notes,
     items: transaction.transaction_items.map((item) => ({
       id: item.id.toString(),
@@ -80,22 +89,29 @@ function serializeTransaction(transaction: TransactionRecord) {
         name: item.menu_items.name,
       },
       quantity: item.quantity,
-      unitPrice: item.unit_price.toString(),
-      lineTotal: item.line_total.toString(),
+      ...(isOwner && {
+        unitPrice: item.unit_price.toString(),
+        lineTotal: item.line_total.toString(),
+      }),
     })),
   };
 }
 
-export async function listTransactions() {
+export async function listTransactions(role: TransactionViewerRole) {
   const transactions = await prisma.transactions.findMany({
     orderBy: [{ transaction_date: "desc" }, { id: "desc" }],
     select: transactionSelect,
   });
 
-  return transactions.map(serializeTransaction);
+  return transactions.map((transaction) =>
+    serializeTransaction(transaction, role),
+  );
 }
 
-export async function createTransaction(input: CreateTransactionInput) {
+export async function createTransaction(
+  input: CreateTransactionInput,
+  role: TransactionViewerRole,
+) {
   return prisma.$transaction(async (database) => {
     const menuItemIds = [...new Set(input.items.map((item) => item.menuItemId))];
     const menuItems = await database.menu_items.findMany({
@@ -264,6 +280,6 @@ export async function createTransaction(input: CreateTransactionInput) {
       throw new Error("Created transaction could not be loaded");
     }
 
-    return serializeTransaction(createdTransaction);
+    return serializeTransaction(createdTransaction, role);
   });
 }

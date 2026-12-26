@@ -171,7 +171,7 @@ export async function GET() {
   if ("response" in auth) return auth.response;
 
   try {
-    const data = await listTransactions();
+    const data = await listTransactions(auth.user.role);
 
     return Response.json({
       success: true,
@@ -207,7 +207,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = await createTransaction(parsed.value);
+    const data = await createTransaction(parsed.value, auth.user.role);
 
     return Response.json(
       {

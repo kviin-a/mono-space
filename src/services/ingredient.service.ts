@@ -46,7 +46,10 @@ export type CreateIngredientInput = {
 
 export class IngredientServiceError extends Error {
   constructor(
-    readonly code: "CATEGORY_NOT_FOUND" | "SUPPLIER_NOT_FOUND",
+    readonly code:
+      | "CATEGORY_NOT_FOUND"
+      | "SUPPLIER_NOT_FOUND"
+      | "INGREDIENT_FORBIDDEN",
     message: string,
   ) {
     super(message);
@@ -123,6 +126,13 @@ export async function createIngredient(
   input: CreateIngredientInput,
   role: IngredientViewerRole,
 ) {
+  if (role !== "OWNER") {
+    throw new IngredientServiceError(
+      "INGREDIENT_FORBIDDEN",
+      "Hanya OWNER yang dapat mengelola bahan baku",
+    );
+  }
+
   if (input.categoryId !== null) {
     const category = await prisma.categories.findUnique({
       where: { id: input.categoryId },

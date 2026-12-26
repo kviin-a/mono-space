@@ -172,8 +172,8 @@ it("aggregates dashboard stock, sales, and usage from database records", async (
       1,
     );
     assert.equal(
-      new Prisma.Decimal(after.summary.today.revenue)
-        .minus(before.summary.today.revenue)
+      new Prisma.Decimal(after.summary.today.revenue ?? "0")
+        .minus(before.summary.today.revenue ?? "0")
         .toFixed(2),
       "100.00",
     );
@@ -185,7 +185,7 @@ it("aggregates dashboard stock, sales, and usage from database records", async (
       1,
     );
     assert.equal(
-      new Prisma.Decimal(todaySales.revenue)
+      new Prisma.Decimal(todaySales.revenue ?? "0")
         .minus(
           before.salesByDay.find((item) => item.date === windows.todayDate)
             ?.revenue ?? "0",

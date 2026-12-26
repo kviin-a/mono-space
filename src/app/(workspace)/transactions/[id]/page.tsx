@@ -26,9 +26,9 @@ export const instant = false;
 export default async function TransactionDetailPage({
   params,
 }: PageProps<"/transactions/[id]">) {
-  await requireWorkspacePageUser();
+  const user = await requireWorkspacePageUser();
   const { id } = await params;
-  const transactions = await listTransactions();
+  const transactions = await listTransactions(user.role);
   const transaction = transactions.find((item) => item.id === id);
   if (!transaction) notFound();
 
@@ -71,7 +71,11 @@ export default async function TransactionDetailPage({
             </div>
             <div className="text-left sm:text-right">
               <span className="block text-body-sm text-text-muted">Total</span>
-              <strong className="font-mono text-mono-lg">{formatCurrency(transaction.totalAmount)}</strong>
+              <strong className="font-mono text-mono-lg">
+                {transaction.totalAmount
+                  ? formatCurrency(transaction.totalAmount)
+                  : "—"}
+              </strong>
             </div>
           </div>
           <div className="space-y-lg p-md sm:p-lg">
@@ -95,17 +99,19 @@ export default async function TransactionDetailPage({
                         <td>{item.menuItem.name}</td>
                         <td className="text-right font-mono text-mono-sm">{item.quantity}</td>
                         <td className="text-right font-mono text-mono-sm text-text-muted">
-                          {formatCurrency(item.unitPrice)}
+                          {item.unitPrice ? formatCurrency(item.unitPrice) : "—"}
                         </td>
                         <td className="text-right font-mono text-mono-sm">
-                          {formatCurrency(item.lineTotal)}
+                          {item.lineTotal ? formatCurrency(item.lineTotal) : "—"}
                         </td>
                       </tr>
                     ))}
                     <tr className="bg-background">
                       <td colSpan={3}>Total</td>
                       <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(transaction.totalAmount)}
+                        {transaction.totalAmount
+                          ? formatCurrency(transaction.totalAmount)
+                          : "—"}
                       </td>
                     </tr>
                   </tbody>

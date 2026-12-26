@@ -23,10 +23,11 @@ function formatDate(value: string) {
 export const instant = false;
 
 export default async function TransactionsPage() {
-  await requireWorkspacePageUser();
-  const transactions = await listTransactions();
+  const user = await requireWorkspacePageUser();
+  const transactions = await listTransactions(user.role);
   const revenue = transactions.reduce(
-    (total, transaction) => total + Number(transaction.totalAmount),
+    (total, transaction) =>
+      total + (transaction.totalAmount ? Number(transaction.totalAmount) : 0),
     0,
   );
 
@@ -38,7 +39,11 @@ export default async function TransactionsPage() {
           <span className="text-rule">/</span>
           <span>
             Total recorded{" "}
-            <strong className="font-mono">{formatCurrency(String(revenue))}</strong>
+            {user.role === "OWNER" ? (
+              <strong className="font-mono">{formatCurrency(String(revenue))}</strong>
+            ) : (
+              <strong className="font-mono">—</strong>
+            )}
           </span>
         </div>
         {transactions.length ? (
@@ -74,7 +79,9 @@ export default async function TransactionsPage() {
                       {transaction.items.reduce((total, item) => total + item.quantity, 0)}
                     </td>
                     <td className="text-right font-mono text-mono-sm">
-                      {formatCurrency(transaction.totalAmount)}
+                      {transaction.totalAmount
+                        ? formatCurrency(transaction.totalAmount)
+                        : "—"}
                     </td>
                     <td className="text-text-muted">{transaction.paymentMethod}</td>
                     <td>

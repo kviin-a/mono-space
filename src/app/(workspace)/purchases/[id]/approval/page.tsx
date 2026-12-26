@@ -137,7 +137,9 @@ export default async function SupplierDetailPage({
                       </td>
 
                       <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(item.purchasePrice!)} / {item.unit}
+                        {item.purchasePrice
+                          ? `${formatCurrency(item.purchasePrice)} / ${item.unit}`
+                          : "—"}
                       </td>
 
                       <td className="text-right font-mono text-mono-sm">

@@ -117,7 +117,9 @@ export default async function ReportsPage() {
         </section>
         <section className="space-y-md border-t border-rule pt-lg">
           <SectionTitle title="Sales by day" detail="Last 7 days · WIB" />
-          {dashboard.salesByDay.some((day) => Number(day.revenue) > 0) ? (
+          {isOwner && dashboard.salesByDay.some(
+            (day) => day.revenue && Number(day.revenue) > 0,
+          ) ? (
             <div className="ledger-scroll">
               <table className="ledger-table min-w-[600px] text-body-sm">
                 <thead>
@@ -133,7 +135,7 @@ export default async function ReportsPage() {
                       <td className="font-mono text-mono-sm">{day.date}</td>
                       <td className="text-right font-mono text-mono-sm">{day.transactions}</td>
                       <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(day.revenue)}
+                        {day.revenue ? formatCurrency(day.revenue) : "—"}
                       </td>
                     </tr>
                   ))}
@@ -142,7 +144,9 @@ export default async function ReportsPage() {
             </div>
           ) : (
             <p className="text-body-sm text-text-muted">
-              No sales transactions are registered for this period.
+              {isOwner
+                ? "No sales transactions are registered for this period."
+                : "Sales revenue is restricted to owner accounts."}
             </p>
           )}
         </section>

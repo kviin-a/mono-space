@@ -196,6 +196,14 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  if (auth.user.role !== "OWNER") {
+    return errorResponse(
+      403,
+      "INGREDIENT_FORBIDDEN",
+      "Hanya OWNER yang dapat mengelola bahan baku",
+    );
+  }
+
   let body: unknown;
 
   try {

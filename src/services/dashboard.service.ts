@@ -36,8 +36,8 @@ type DashboardSummary = {
   outOfStockIngredients: number;
   today: {
     transactions: number;
-    revenue: string;
-    averageTransaction: string;
+    revenue?: string;
+    averageTransaction?: string;
   };
   inventoryValue?: string;
 };
@@ -361,7 +361,9 @@ export async function getDashboardOverview(
     return {
       date: day,
       transactions: salesByDate.get(day)?.transactions ?? 0,
-      revenue: salesByDate.get(day)?.revenue ?? "0.00",
+      ...(isOwner && {
+        revenue: salesByDate.get(day)?.revenue ?? "0.00",
+      }),
     };
   });
 
@@ -393,14 +395,16 @@ export async function getDashboardOverview(
 
     today: {
       transactions: todayTransactionCount,
-      revenue: todayRevenue.toFixed(2),
-      averageTransaction:
-        todayTransactionCount > 0
-          ? todayRevenue
-              .dividedBy(todayTransactionCount)
-              .toDecimalPlaces(2)
-              .toString()
-          : "0.00",
+      ...(isOwner && {
+        revenue: todayRevenue.toFixed(2),
+        averageTransaction:
+          todayTransactionCount > 0
+            ? todayRevenue
+                .dividedBy(todayTransactionCount)
+                .toDecimalPlaces(2)
+                .toString()
+            : "0.00",
+      }),
     },
   };
 
@@ -444,7 +448,9 @@ export async function getDashboardOverview(
       date: transaction.transaction_date.toISOString(),
       status: transaction.status,
       paymentMethod: transaction.payment_method,
-      totalAmount: transaction.total_amount.toString(),
+      ...(isOwner && {
+        totalAmount: transaction.total_amount.toString(),
+      }),
       itemCount: transaction._count.transaction_items,
     })),
 

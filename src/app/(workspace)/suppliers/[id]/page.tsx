@@ -37,7 +37,7 @@ export default async function SupplierDetailPage({
 
   const [suppliers, ingredients, purchases] = await Promise.all([
     listSuppliers(user.role),
-    listIngredients("OWNER"),
+    listIngredients(user.role),
     listPurchases(user.role),
   ]);
   const supplier = suppliers.find((item) => item.id === id);
@@ -104,7 +104,9 @@ export default async function SupplierDetailPage({
                       <td className="font-mono text-mono-sm">{item.sku}</td>
                       <td><Link href={`/ingredients/${item.sku}`}>{item.name}</Link></td>
                       <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(item.purchasePrice!)} / {item.unit}
+                        {item.purchasePrice
+                          ? `${formatCurrency(item.purchasePrice)} / ${item.unit}`
+                          : "—"}
                       </td>
                       <td className="text-right font-mono text-mono-sm">
                         {item.inventory?.quantity ?? "0"} {item.unit}
