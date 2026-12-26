@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminTranslatedContent } from "@/components/admin-language";
 import { StatusBadge } from "@/components/inventory-ui";
+import { PurchaseActions } from "@/components/purchase-actions";
 import { listPurchases } from "@/services/purchase.service";
 import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
@@ -26,7 +27,7 @@ export const instant = false;
 export default async function PurchaseDetailPage({
   params,
 }: PageProps<"/purchases/[id]/approval">) {
-  await requireWorkspacePageUser();
+  const user = await requireWorkspacePageUser();
   const { id } = await params;
   const purchases = await listPurchases();
   const purchase = purchases.find((item) => item.id === id);
@@ -103,6 +104,11 @@ export default async function PurchaseDetailPage({
         {purchase.notes ? (
           <p className="text-body-sm text-text-muted">Notes: {purchase.notes}</p>
         ) : null}
+        <PurchaseActions
+          purchaseId={purchase.id}
+          status={purchase.status}
+          isOwner={user.role === "OWNER"}
+        />
         <Link href="/purchases" className="text-body-sm text-olive-strong hover:underline">
           ← Back to purchases
         </Link>
