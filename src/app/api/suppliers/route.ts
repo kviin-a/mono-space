@@ -125,7 +125,7 @@ export async function GET() {
   if ("response" in auth) return auth.response;
 
   try {
-    const data = await listSuppliers();
+    const data = await listSuppliers(auth.user.role);
 
     return Response.json({
       success: true,
@@ -166,7 +166,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = await createSupplier(parsed.value);
+    const data = await createSupplier(parsed.value, auth.user.role);
 
     return Response.json(
       {

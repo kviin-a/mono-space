@@ -14,14 +14,17 @@ function formatCurrency(value: number | string) {
 export const instant = false;
 
 export default async function ReportsPage() {
-  await requireWorkspacePageUser();
-  const dashboard = await getDashboardOverview();
-  const valuation = dashboard.inventory
-    .map((item) => ({
-      ...item,
-      value: Number(item.currentQuantity) * Number(item.purchasePrice),
-    }))
-    .sort((left, right) => right.value - left.value);
+  const user = await requireWorkspacePageUser();
+  const dashboard = await getDashboardOverview(user.role);
+  const isOwner = user.role === "OWNER";
+  const valuation = isOwner
+    ? dashboard.inventory
+        .map((item) => ({
+          ...item,
+          value: Number(item.currentQuantity) * Number(item.purchasePrice),
+        }))
+        .sort((left, right) => right.value - left.value)
+    : [];
 
   return (
     <AdminTranslatedContent>
@@ -48,57 +51,67 @@ export default async function ReportsPage() {
           </div>
         </div>
         <section className="space-y-md">
-          <div className="flex flex-wrap items-end justify-between gap-md">
-            <div>
-              <SectionTitle title="Inventory valuation by ingredient" />
-              <p className="mt-xs text-body-sm text-text-muted">
-                Calculated from current quantity and purchase price in the database.
-              </p>
-            </div>
-            <strong className="font-mono text-mono-lg">
-              {formatCurrency(dashboard.summary.inventoryValue)}
-            </strong>
-          </div>
-          {valuation.length ? (
-            <div className="ledger-scroll">
-              <table className="ledger-table min-w-[820px] text-body-sm">
-                <thead>
-                  <tr>
-                    <th>Ingredient</th>
-                    <th>SKU</th>
-                    <th className="text-right">On hand</th>
-                    <th className="text-right">Unit cost</th>
-                    <th className="text-right">Valuation</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {valuation.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.name}</td>
-                      <td className="font-mono text-mono-sm text-text-muted">{item.sku}</td>
-                      <td className="text-right font-mono text-mono-sm">
-                        {item.currentQuantity} {item.unit}
-                      </td>
-                      <td className="text-right font-mono text-mono-sm text-text-muted">
-                        {formatCurrency(item.purchasePrice)}
-                      </td>
-                      <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(item.value)}
-                      </td>
-                    </tr>
-                  ))}
-                  <tr className="bg-background">
-                    <td colSpan={4}>Total inventory valuation</td>
-                    <td className="text-right font-mono text-mono-sm">
-                      {formatCurrency(dashboard.summary.inventoryValue)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          {isOwner ? (
+            <>
+              <div className="flex flex-wrap items-end justify-between gap-md">
+                <div>
+                  <SectionTitle title="Inventory valuation by ingredient" />
+                  <p className="mt-xs text-body-sm text-text-muted">
+                    Calculated from current quantity and purchase price in the
+                    database.
+                  </p>
+                </div>
+                <strong className="font-mono text-mono-lg">
+                  {formatCurrency(dashboard.summary.inventoryValue ?? "0")}
+                </strong>
+              </div>
+              {valuation.length ? (
+                <div className="ledger-scroll">
+                  <table className="ledger-table min-w-[820px] text-body-sm">
+                    <thead>
+                      <tr>
+                        <th>Ingredient</th>
+                        <th>SKU</th>
+                        <th className="text-right">On hand</th>
+                        <th className="text-right">Unit cost</th>
+                        <th className="text-right">Valuation</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {valuation.map((item) => (
+                        <tr key={item.id}>
+                          <td>{item.name}</td>
+                          <td className="font-mono text-mono-sm text-text-muted">{item.sku}</td>
+                          <td className="text-right font-mono text-mono-sm">
+                            {item.currentQuantity} {item.unit}
+                          </td>
+                          <td className="text-right font-mono text-mono-sm text-text-muted">
+                            {formatCurrency(item.purchasePrice ?? "0")}
+                          </td>
+                          <td className="text-right font-mono text-mono-sm">
+                            {formatCurrency(item.value)}
+                          </td>
+                        </tr>
+                      ))}
+                      <tr className="bg-background">
+                        <td colSpan={4}>Total inventory valuation</td>
+                        <td className="text-right font-mono text-mono-sm">
+                          {formatCurrency(dashboard.summary.inventoryValue ?? "0")}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="rounded-panel border border-rule bg-white p-lg text-center text-body-sm text-text-muted">
+                  No inventory valuation is available because no ingredients are
+                  registered.
+                </p>
+              )}
+            </>
           ) : (
             <p className="rounded-panel border border-rule bg-white p-lg text-center text-body-sm text-text-muted">
-              No inventory valuation is available because no ingredients are registered.
+              Inventory valuation is restricted to owner accounts.
             </p>
           )}
         </section>

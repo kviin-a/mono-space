@@ -24,7 +24,7 @@ it("aggregates dashboard stock, sales, and usage from database records", async (
   ];
   const movementReference = `DASH_${suffix}`;
 
-  const before = await getDashboardOverview(now);
+  const before = await getDashboardOverview("OWNER", now);
 
   try {
     const ingredients: Array<{ id: bigint }> = [];
@@ -135,7 +135,7 @@ it("aggregates dashboard stock, sales, and usage from database records", async (
       ],
     });
 
-    const after = await getDashboardOverview(now);
+    const after = await getDashboardOverview("OWNER", now);
     const normalItem = after.inventory.find(
       (item) => item.id === ingredients[0].id.toString(),
     );
@@ -159,6 +159,8 @@ it("aggregates dashboard stock, sales, and usage from database records", async (
     assert.ok(outOfStockItem);
     assert.equal(outOfStockItem.status, "OUT_OF_STOCK");
 
+    assert.ok(before.summary.inventoryValue);
+    assert.ok(after.summary.inventoryValue);
     assert.equal(
       new Prisma.Decimal(after.summary.inventoryValue)
         .minus(before.summary.inventoryValue)

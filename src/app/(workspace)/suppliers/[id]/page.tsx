@@ -30,7 +30,7 @@ export default async function SupplierDetailPage({
   const user = await requireWorkspacePageUser();
   const { id } = await params;
   const [suppliers, ingredients, purchases] = await Promise.all([
-    listSuppliers(),
+    listSuppliers(user.role),
     listIngredients(),
     listPurchases(user.role),
   ]);

@@ -18,28 +18,37 @@ type SupplierRecord = Prisma.suppliersGetPayload<{
   select: typeof supplierSelect;
 }>;
 
-function serializeSupplier(supplier: SupplierRecord) {
+export type SupplierViewerRole = "OWNER" | "STAFF";
+
+function serializeSupplier(
+  supplier: SupplierRecord,
+  role: SupplierViewerRole,
+) {
+  const isOwner = role === "OWNER";
+
   return {
     id: supplier.id.toString(),
     name: supplier.name,
-    contactPerson: supplier.contact_person,
-    phone: supplier.phone,
-    email: supplier.email,
-    address: supplier.address,
-    notes: supplier.notes,
     isActive: supplier.is_active,
     createdAt: supplier.created_at.toISOString(),
     updatedAt: supplier.updated_at.toISOString(),
+    ...(isOwner && {
+      contactPerson: supplier.contact_person,
+      phone: supplier.phone,
+      email: supplier.email,
+      address: supplier.address,
+      notes: supplier.notes,
+    }),
   };
 }
 
-export async function listSuppliers() {
+export async function listSuppliers(role: SupplierViewerRole) {
   const suppliers = await prisma.suppliers.findMany({
     orderBy: [{ is_active: "desc" }, { name: "asc" }],
     select: supplierSelect,
   });
 
-  return suppliers.map(serializeSupplier);
+  return suppliers.map((supplier) => serializeSupplier(supplier, role));
 }
 
 export type CreateSupplierInput = {
@@ -51,7 +60,10 @@ export type CreateSupplierInput = {
   notes: string | null;
 };
 
-export async function createSupplier(input: CreateSupplierInput) {
+export async function createSupplier(
+  input: CreateSupplierInput,
+  role: SupplierViewerRole,
+) {
   const supplier = await prisma.suppliers.create({
     data: {
       name: input.name,
@@ -64,5 +76,5 @@ export async function createSupplier(input: CreateSupplierInput) {
     select: supplierSelect,
   });
 
-  return serializeSupplier(supplier);
+  return serializeSupplier(supplier, role);
 }

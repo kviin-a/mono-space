@@ -21,8 +21,8 @@ export default function AssistantPage() {
 }
 
 async function AssistantPageContent() {
-  await requireWorkspacePageUser();
-  const dashboard = await getDashboardOverview();
+  const user = await requireWorkspacePageUser();
+  const dashboard = await getDashboardOverview(user.role);
 
   return (
     <AdminAssistantChat

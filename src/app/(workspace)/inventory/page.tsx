@@ -21,8 +21,8 @@ function formatCurrency(value: string) {
 export const instant = false;
 
 export default async function InventoryPage() {
-  await requireWorkspacePageUser();
-  const dashboard = await getDashboardOverview();
+  const user = await requireWorkspacePageUser();
+  const dashboard = await getDashboardOverview(user.role);
   const inventory = dashboard.inventory;
 
   return (
@@ -34,7 +34,9 @@ export default async function InventoryPage() {
           <span>
             Inventory value{" "}
             <strong className="font-mono">
-              {formatCurrency(dashboard.summary.inventoryValue)}
+              {dashboard.summary.inventoryValue
+                ? formatCurrency(dashboard.summary.inventoryValue)
+                : "—"}
             </strong>
           </span>
           <span className="text-rule">/</span>

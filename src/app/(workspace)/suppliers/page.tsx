@@ -7,8 +7,8 @@ import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 export const instant = false;
 
 export default async function SuppliersPage() {
-  await requireWorkspacePageUser();
-  const suppliers = await listSuppliers();
+  const user = await requireWorkspacePageUser();
+  const suppliers = await listSuppliers(user.role);
 
   return (
     <AdminTranslatedContent>

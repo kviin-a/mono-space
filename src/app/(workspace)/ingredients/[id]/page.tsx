@@ -25,11 +25,11 @@ export const instant = false;
 export default async function IngredientDetailPage({
   params,
 }: PageProps<"/ingredients/[id]">) {
-  await requireWorkspacePageUser();
+  const user = await requireWorkspacePageUser();
   const { id } = await params;
   const [ingredients, dashboard] = await Promise.all([
     listIngredients(),
-    getDashboardOverview(),
+    getDashboardOverview(user.role),
   ]);
   const ingredient = ingredients.find((item) => item.sku === id);
   if (!ingredient) notFound();

@@ -89,13 +89,14 @@ export async function POST(request: Request) {
         get_sales_by_day: tool({
           description: "Penjualan per hari. Hanya membaca.",
           inputSchema: z.object({}),
-          execute: async () => (await getDashboardOverview()).salesByDay,
+          execute: async () =>
+            (await getDashboardOverview(auth.user.role)).salesByDay,
         }),
         get_ingredient_usage: tool({
           description: "Pemakaian bahan. Hanya membaca.",
           inputSchema: z.object({}),
           execute: async () =>
-            (await getDashboardOverview()).usageByIngredient.slice(0, 30),
+            (await getDashboardOverview(auth.user.role)).usageByIngredient.slice(0, 30),
         }),
         ...(auth.user.role === "OWNER"
           ? {

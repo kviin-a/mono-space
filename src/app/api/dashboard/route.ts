@@ -6,7 +6,7 @@ export async function GET() {
   if ("response" in auth) return auth.response;
 
   try {
-    const data = await getDashboardOverview();
+    const data = await getDashboardOverview(auth.user.role);
 
     return Response.json({
       success: true,

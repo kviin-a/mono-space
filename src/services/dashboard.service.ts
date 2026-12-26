@@ -19,11 +19,26 @@ type DashboardInventoryItem = {
   unit: string;
   currentQuantity: string;
   minimumStock: string;
-  purchasePrice: string;
+  purchasePrice?: string;
   dailyUsageAverage: string;
   daysOfCover: string | null;
   status: "OUT_OF_STOCK" | "CRITICAL" | "LOW_STOCK" | "NORMAL";
   updatedAt: string | null;
+};
+
+export type DashboardViewerRole = "OWNER" | "STAFF";
+
+type DashboardSummary = {
+  trackedIngredients: number;
+  ingredientsBelowMinimum: number;
+  criticalIngredients: number;
+  outOfStockIngredients: number;
+  today: {
+    transactions: number;
+    revenue: string;
+    averageTransaction: string;
+  };
+  inventoryValue?: string;
 };
 
 function jakartaDateKey(date: Date) {
@@ -96,7 +111,10 @@ export function summarizeIngredientStock(
   };
 }
 
-export async function getDashboardOverview(now = new Date()) {
+export async function getDashboardOverview(
+  role: DashboardViewerRole,
+  now = new Date(),
+) {
   const windows = getDashboardTimeWindows(now);
   const [
     ingredients,
@@ -228,6 +246,8 @@ export async function getDashboardOverview(now = new Date()) {
     ]),
   );
 
+  const isOwner = role === "OWNER";
+
   let inventoryValue = new Prisma.Decimal(0);
   const inventoryItems: DashboardInventoryItem[] = ingredients.map(
     (ingredient) => {
@@ -253,7 +273,9 @@ export async function getDashboardOverview(now = new Date()) {
         unit: ingredient.unit,
         currentQuantity: currentQuantity.toString(),
         minimumStock: ingredient.minimum_stock.toString(),
-        purchasePrice: ingredient.purchase_price.toString(),
+        ...(isOwner && {
+          purchasePrice: ingredient.purchase_price.toString(),
+        }),
         dailyUsageAverage: stockSummary.dailyUsageAverage.toString(),
         daysOfCover: stockSummary.daysOfCover?.toString() ?? null,
         status: stockSummary.status,
@@ -306,35 +328,40 @@ export async function getDashboardOverview(now = new Date()) {
     (item) => item.status !== "NORMAL",
   );
 
+  const summary: DashboardSummary = {
+    trackedIngredients: inventoryItems.length,
+    ingredientsBelowMinimum: inventoryItems.filter((item) =>
+      new Prisma.Decimal(item.currentQuantity).lessThanOrEqualTo(
+        new Prisma.Decimal(item.minimumStock),
+      ),
+    ).length,
+    criticalIngredients: inventoryItems.filter(
+      (item) => item.status === "CRITICAL",
+    ).length,
+    outOfStockIngredients: inventoryItems.filter(
+      (item) => item.status === "OUT_OF_STOCK",
+    ).length,
+    today: {
+      transactions: todayTransactionCount,
+      revenue: todayRevenue.toFixed(2),
+      averageTransaction:
+        todayTransactionCount > 0
+          ? todayRevenue
+              .dividedBy(todayTransactionCount)
+              .toDecimalPlaces(2)
+              .toString()
+          : "0.00",
+    },
+  };
+
+  if (isOwner) {
+    summary.inventoryValue = inventoryValue.toFixed(2);
+  }
+
   return {
     generatedAt: now.toISOString(),
     timeZone: "Asia/Jakarta",
-    summary: {
-      trackedIngredients: inventoryItems.length,
-      ingredientsBelowMinimum: inventoryItems.filter((item) =>
-        new Prisma.Decimal(item.currentQuantity).lessThanOrEqualTo(
-          new Prisma.Decimal(item.minimumStock),
-        ),
-      ).length,
-      criticalIngredients: inventoryItems.filter(
-        (item) => item.status === "CRITICAL",
-      ).length,
-      outOfStockIngredients: inventoryItems.filter(
-        (item) => item.status === "OUT_OF_STOCK",
-      ).length,
-      inventoryValue: inventoryValue.toFixed(2),
-      today: {
-        transactions: todayTransactionCount,
-        revenue: todayRevenue.toFixed(2),
-        averageTransaction:
-          todayTransactionCount > 0
-            ? todayRevenue
-                .dividedBy(todayTransactionCount)
-                .toDecimalPlaces(2)
-                .toString()
-            : "0.00",
-      },
-    },
+    summary,
     inventory: inventoryItems,
     salesByDay,
     usageByIngredient: inventoryItems
@@ -370,11 +397,13 @@ export async function getDashboardOverview(now = new Date()) {
       id: purchase.id.toString(),
       date: purchase.purchase_date.toISOString(),
       status: purchase.status,
-      subtotal: purchase.subtotal.toString(),
-      supplier: {
-        id: purchase.suppliers.id.toString(),
-        name: purchase.suppliers.name,
-      },
+      ...(isOwner && {
+        subtotal: purchase.subtotal.toString(),
+        supplier: {
+          id: purchase.suppliers.id.toString(),
+          name: purchase.suppliers.name,
+        },
+      }),
       itemCount: purchase._count.purchase_items,
     })),
   };
