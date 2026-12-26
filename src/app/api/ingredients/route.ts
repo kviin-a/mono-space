@@ -169,7 +169,7 @@ export async function GET() {
   if ("response" in auth) return auth.response;
 
   try {
-    const data = await listIngredients();
+    const data = await listIngredients(auth.user.role);
 
     return Response.json({
       success: true,
@@ -210,7 +210,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = await createIngredient(parsed.value);
+    const data = await createIngredient(parsed.value, auth.user.role);
 
     return Response.json(
       {

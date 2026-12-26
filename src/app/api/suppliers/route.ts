@@ -1,6 +1,7 @@
 import {
   createSupplier,
   listSuppliers,
+  SupplierPermissionError,
   type CreateSupplierInput,
 } from "@/services/supplier.service";
 import { requireAuthenticatedUser } from "@/lib/auth";
@@ -152,6 +153,15 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  // Hanya OWNER yang boleh membuat supplier baru.
+  if (auth.user.role !== "OWNER") {
+    return errorResponse(
+      403,
+      "FORBIDDEN",
+      "Hanya OWNER yang dapat menambahkan supplier",
+    );
+  }
+
   let body: unknown;
 
   try {
@@ -177,6 +187,10 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (error) {
+    if (error instanceof SupplierPermissionError) {
+      return errorResponse(403, "FORBIDDEN", error.message);
+    }
+
     console.error("POST /api/suppliers failed:", error);
 
     return errorResponse(

@@ -9,9 +9,9 @@ export const instant = false;
 export default async function InventoryAdjustmentPage({
   params,
 }: PageProps<"/inventory/adjustments/[ingredientId]">) {
-  await requireWorkspacePageUser();
+  const user = await requireWorkspacePageUser();
   const { ingredientId } = await params;
-  const ingredients = await listIngredients();
+  const ingredients = await listIngredients(user.role);
   const ingredient = ingredients.find((item) => item.sku === ingredientId);
   if (!ingredient) notFound();
 

@@ -60,10 +60,24 @@ export type CreateSupplierInput = {
   notes: string | null;
 };
 
+export class SupplierPermissionError extends Error {
+  constructor(
+    readonly code: "SUPPLIER_FORBIDDEN" = "SUPPLIER_FORBIDDEN",
+    message = "Hanya OWNER yang dapat menambahkan supplier",
+  ) {
+    super(message);
+    this.name = "SupplierPermissionError";
+  }
+}
+
 export async function createSupplier(
   input: CreateSupplierInput,
   role: SupplierViewerRole,
 ) {
+  if (role !== "OWNER") {
+    throw new SupplierPermissionError();
+  }
+
   const supplier = await prisma.suppliers.create({
     data: {
       name: input.name,

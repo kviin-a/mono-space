@@ -26,9 +26,10 @@ export default async function IngredientDetailPage({
   params,
 }: PageProps<"/ingredients/[id]">) {
   const user = await requireWorkspacePageUser();
+  const isOwner = user.role === "OWNER";
   const { id } = await params;
   const [ingredients, dashboard] = await Promise.all([
-    listIngredients(),
+    listIngredients(user.role),
     getDashboardOverview(user.role),
   ]);
   const ingredient = ingredients.find((item) => item.sku === id);
@@ -65,8 +66,12 @@ export default async function IngredientDetailPage({
               ],
               ["Category", ingredient.category?.name ?? "—"],
               ["Unit", ingredient.unit],
-              ["Purchase price", `${formatCurrency(ingredient.purchasePrice)} / ${ingredient.unit}`],
-              ["Default supplier", ingredient.supplier?.name ?? "—"],
+              ...(isOwner
+                ? ([
+                    ["Purchase price", `${formatCurrency(ingredient.purchasePrice ?? "0")} / ${ingredient.unit}`],
+                    ["Default supplier", ingredient.supplier?.name ?? "—"],
+                  ] as const)
+                : []),
               ["Status", ingredient.isActive ? "Active" : "Inactive"],
             ].map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-md py-sm text-body-sm">

@@ -54,14 +54,33 @@ export class IngredientServiceError extends Error {
   }
 }
 
-function serializeIngredient(ingredient: IngredientRecord) {
+export type IngredientViewerRole = "OWNER" | "STAFF";
+
+export type IngredientView = {
+  id: string;
+  sku: string;
+  name: string;
+  unit: string;
+  minimumStock: string;
+  isActive: boolean;
+  category: { id: string; name: string } | null;
+  supplier: { id: string; name?: string } | null;
+  inventory: { quantity: string; updatedAt: string } | null;
+  purchasePrice?: string;
+};
+
+function serializeIngredient(
+  ingredient: IngredientRecord,
+  role: IngredientViewerRole,
+): IngredientView {
+  const isOwner = role === "OWNER";
+
   return {
     id: ingredient.id.toString(),
     sku: ingredient.sku,
     name: ingredient.name,
     unit: ingredient.unit,
     minimumStock: ingredient.minimum_stock.toString(),
-    purchasePrice: ingredient.purchase_price.toString(),
     isActive: ingredient.is_active,
     category: ingredient.categories
       ? {
@@ -69,11 +88,15 @@ function serializeIngredient(ingredient: IngredientRecord) {
           name: ingredient.categories.name,
         }
       : null,
+    // STAFF keeps only the supplier id as a valid reference for creating a
+    // DRAFT purchase; the name and purchase price are OWNER-only.
     supplier: ingredient.suppliers
-      ? {
-          id: ingredient.suppliers.id.toString(),
-          name: ingredient.suppliers.name,
-        }
+      ? isOwner
+        ? {
+            id: ingredient.suppliers.id.toString(),
+            name: ingredient.suppliers.name,
+          }
+        : { id: ingredient.suppliers.id.toString() }
       : null,
     inventory: ingredient.inventory
       ? {
@@ -81,19 +104,25 @@ function serializeIngredient(ingredient: IngredientRecord) {
           updatedAt: ingredient.inventory.updated_at.toISOString(),
         }
       : null,
+    ...(isOwner && {
+      purchasePrice: ingredient.purchase_price.toString(),
+    }),
   };
 }
 
-export async function listIngredients() {
+export async function listIngredients(role: IngredientViewerRole) {
   const ingredients = await prisma.ingredients.findMany({
     orderBy: { name: "asc" },
     select: ingredientSelect,
   });
 
-  return ingredients.map(serializeIngredient);
+  return ingredients.map((ingredient) => serializeIngredient(ingredient, role));
 }
 
-export async function createIngredient(input: CreateIngredientInput) {
+export async function createIngredient(
+  input: CreateIngredientInput,
+  role: IngredientViewerRole,
+) {
   if (input.categoryId !== null) {
     const category = await prisma.categories.findUnique({
       where: { id: input.categoryId },
@@ -165,6 +194,6 @@ export async function createIngredient(input: CreateIngredientInput) {
       throw new Error("Created ingredient could not be loaded");
     }
 
-    return serializeIngredient(createdIngredient);
+    return serializeIngredient(createdIngredient, role);
   });
 }

@@ -14,8 +14,9 @@ function formatCurrency(value: string) {
 export const instant = false;
 
 export default async function IngredientsPage() {
-  await requireWorkspacePageUser();
-  const ingredients = await listIngredients();
+  const user = await requireWorkspacePageUser();
+  const isOwner = user.role === "OWNER";
+  const ingredients = await listIngredients(user.role);
 
   return (
     <AdminTranslatedContent>
@@ -34,8 +35,8 @@ export default async function IngredientsPage() {
                   <th>Category</th>
                   <th>Unit</th>
                   <th className="text-right">Minimum</th>
-                  <th>Default supplier</th>
-                  <th className="text-right">Purchase price</th>
+                  {isOwner && <th>Default supplier</th>}
+                  {isOwner && <th className="text-right">Purchase price</th>}
                   <th>Status</th>
                 </tr>
               </thead>
@@ -51,10 +52,14 @@ export default async function IngredientsPage() {
                     <td className="text-text-muted">{item.category?.name ?? "—"}</td>
                     <td className="font-mono text-mono-sm">{item.unit}</td>
                     <td className="text-right font-mono text-mono-sm">{item.minimumStock}</td>
-                    <td>{item.supplier?.name ?? "—"}</td>
-                    <td className="text-right font-mono text-mono-sm">
-                      {formatCurrency(item.purchasePrice)}
-                    </td>
+                    {isOwner && <td>{item.supplier?.name ?? "—"}</td>}
+                    {isOwner && (
+                      <td className="text-right font-mono text-mono-sm">
+                        {item.purchasePrice
+                          ? formatCurrency(item.purchasePrice)
+                          : "—"}
+                      </td>
+                    )}
                     <td>{item.isActive ? "Active" : "Inactive"}</td>
                   </tr>
                 ))}

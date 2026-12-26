@@ -40,7 +40,7 @@ export default async function SupplierDetailPage({
 
   const [suppliers, ingredients, purchases] = await Promise.all([
     listSuppliers(user.role),
-    listIngredients(),
+    listIngredients("OWNER"),
     listPurchases(user.role),
   ]);
 
@@ -137,7 +137,7 @@ export default async function SupplierDetailPage({
                       </td>
 
                       <td className="text-right font-mono text-mono-sm">
-                        {formatCurrency(item.purchasePrice)} / {item.unit}
+                        {formatCurrency(item.purchasePrice!)} / {item.unit}
                       </td>
 
                       <td className="text-right font-mono text-mono-sm">
