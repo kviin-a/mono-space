@@ -27,12 +27,12 @@ export const instant = false;
 export default async function SupplierDetailPage({
   params,
 }: PageProps<"/suppliers/[id]">) {
-  await requireWorkspacePageUser();
+  const user = await requireWorkspacePageUser();
   const { id } = await params;
   const [suppliers, ingredients, purchases] = await Promise.all([
     listSuppliers(),
     listIngredients(),
-    listPurchases(),
+    listPurchases(user.role),
   ]);
   const supplier = suppliers.find((item) => item.id === id);
   if (!supplier) notFound();

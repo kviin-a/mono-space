@@ -42,6 +42,7 @@ export async function POST(request: Request) {
       purchaseId,
       auth.user.id,
       decision,
+      auth.user.role,
     );
 
     return Response.json({

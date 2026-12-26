@@ -29,8 +29,8 @@ function statusTone(status: string) {
 export const instant = false;
 
 export default async function PurchasesPage() {
-  await requireWorkspacePageUser();
-  const purchases = await listPurchases();
+  const user = await requireWorkspacePageUser();
+  const purchases = await listPurchases(user.role);
 
   return (
     <AdminTranslatedContent>

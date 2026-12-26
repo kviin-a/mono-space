@@ -29,7 +29,7 @@ export default async function PurchaseDetailPage({
 }: PageProps<"/purchases/[id]/approval">) {
   const user = await requireWorkspacePageUser();
   const { id } = await params;
-  const purchases = await listPurchases();
+  const purchases = await listPurchases(user.role);
   const purchase = purchases.find((item) => item.id === id);
   if (!purchase) notFound();
 

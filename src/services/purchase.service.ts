@@ -72,27 +72,21 @@ type PurchaseRecord = Prisma.purchasesGetPayload<{
   select: typeof purchaseSelect;
 }>;
 
+export type PurchaseViewerRole = "OWNER" | "STAFF";
+
 const maxMoney = new Prisma.Decimal("999999999999.99");
 
-function serializePurchase(purchase: PurchaseRecord) {
+function serializePurchase(
+  purchase: PurchaseRecord,
+  role: PurchaseViewerRole,
+) {
+  const isOwner = role === "OWNER";
+
   return {
     id: purchase.id.toString(),
     invoiceNumber: purchase.invoice_number,
     purchaseDate: purchase.purchase_date.toISOString(),
     status: purchase.status,
-    subtotal: purchase.subtotal.toString(),
-    notes: purchase.notes,
-    reviewedAt: purchase.reviewed_at?.toISOString() ?? null,
-    reviewedBy: purchase.reviewed_user
-      ? {
-          id: purchase.reviewed_user.id.toString(),
-          name: purchase.reviewed_user.name,
-        }
-      : null,
-    supplier: {
-      id: purchase.suppliers.id.toString(),
-      name: purchase.suppliers.name,
-    },
     items: purchase.purchase_items.map((item) => ({
       id: item.id.toString(),
       ingredient: {
@@ -102,22 +96,42 @@ function serializePurchase(purchase: PurchaseRecord) {
         unit: item.ingredients.unit,
       },
       quantity: item.quantity.toString(),
-      unitPrice: item.unit_price.toString(),
-      lineTotal: item.line_total.toString(),
+      ...(isOwner && {
+        unitPrice: item.unit_price.toString(),
+        lineTotal: item.line_total.toString(),
+      }),
     })),
+    ...(isOwner && {
+      subtotal: purchase.subtotal.toString(),
+      notes: purchase.notes,
+      reviewedAt: purchase.reviewed_at?.toISOString() ?? null,
+      reviewedBy: purchase.reviewed_user
+        ? {
+            id: purchase.reviewed_user.id.toString(),
+            name: purchase.reviewed_user.name,
+          }
+        : null,
+      supplier: {
+        id: purchase.suppliers.id.toString(),
+        name: purchase.suppliers.name,
+      },
+    }),
   };
 }
 
-export async function listPurchases() {
+export async function listPurchases(role: PurchaseViewerRole) {
   const purchases = await prisma.purchases.findMany({
     orderBy: [{ purchase_date: "desc" }, { id: "desc" }],
     select: purchaseSelect,
   });
 
-  return purchases.map(serializePurchase);
+  return purchases.map((purchase) => serializePurchase(purchase, role));
 }
 
-export async function createPurchase(input: CreatePurchaseInput) {
+export async function createPurchase(
+  input: CreatePurchaseInput,
+  role: PurchaseViewerRole,
+) {
   const lines = input.items.map((item) => {
     const quantity = new Prisma.Decimal(item.quantity);
     const unitPrice = new Prisma.Decimal(item.unitPrice);
@@ -210,11 +224,14 @@ export async function createPurchase(input: CreatePurchaseInput) {
       throw new Error("Created purchase could not be loaded");
     }
 
-    return serializePurchase(createdPurchase);
+    return serializePurchase(createdPurchase, role);
   });
 }
 
-export async function receivePurchase(purchaseId: bigint) {
+export async function receivePurchase(
+  purchaseId: bigint,
+  role: PurchaseViewerRole,
+) {
   return prisma.$transaction(async (database) => {
     const purchase = await database.purchases.findUnique({
       where: { id: purchaseId },
@@ -309,7 +326,7 @@ export async function receivePurchase(purchaseId: bigint) {
       throw new Error("Received purchase could not be loaded");
     }
 
-    return serializePurchase(receivedPurchase);
+    return serializePurchase(receivedPurchase, role);
   });
 }
 
@@ -327,6 +344,7 @@ export async function reviewAgentPurchase(
   purchaseId: bigint,
   reviewerId: bigint,
   decision: AgentPurchaseDecision,
+  role: PurchaseViewerRole,
 ) {
   return prisma.$transaction(async (database) => {
     const pendingPurchase = await database.purchases.findUnique({
@@ -457,6 +475,6 @@ export async function reviewAgentPurchase(
       throw new Error("Reviewed recommendation could not be loaded");
     }
 
-    return serializePurchase(reviewedPurchase);
+    return serializePurchase(reviewedPurchase, role);
   });
 }

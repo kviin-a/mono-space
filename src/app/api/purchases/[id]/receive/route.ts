@@ -1,3 +1,4 @@
+
 import { requireAuthenticatedUser } from "@/lib/auth";
 import {
   PurchaseServiceError,
@@ -15,16 +16,17 @@ export async function POST(
   request: Request,
   context: RouteContext<"/api/purchases/[id]/receive">,
 ) {
-const auth = await requireAuthenticatedUser(request);
-if ("response" in auth) return auth.response;
+  const auth = await requireAuthenticatedUser(request);
+  if ("response" in auth) return auth.response;
 
-if (auth.user.role !== "OWNER") {
-  return errorResponse(
-    403,
-    "FORBIDDEN",
-    "Hanya owner yang dapat menerima pembelian",
-  );
-}
+  // Hanya OWNER yang boleh menerima pembelian.
+  if (auth.user.role !== "OWNER") {
+    return errorResponse(
+      403,
+      "FORBIDDEN",
+      "Hanya OWNER yang dapat menerima pembelian",
+    );
+  }
 
   const { id } = await context.params;
 
@@ -37,6 +39,7 @@ if (auth.user.role !== "OWNER") {
   }
 
   let purchaseId: bigint;
+
   try {
     purchaseId = BigInt(id);
   } catch {
@@ -56,7 +59,7 @@ if (auth.user.role !== "OWNER") {
   }
 
   try {
-    const data = await receivePurchase(purchaseId);
+    const data = await receivePurchase(purchaseId, auth.user.role);
 
     return Response.json({
       success: true,
@@ -70,6 +73,7 @@ if (auth.user.role !== "OWNER") {
     }
 
     console.error("POST /api/purchases/[id]/receive failed:", error);
+
     return errorResponse(
       500,
       "INTERNAL_SERVER_ERROR",

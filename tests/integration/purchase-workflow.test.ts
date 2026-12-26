@@ -147,7 +147,7 @@ it("approves without changing stock and receives the purchase exactly once", asy
 
   const approved = await reviewAgentPurchase(purchaseId, ownerId, {
     action: "APPROVE",
-  });
+  }, "OWNER");
 
   assert.equal(approved.status, "DRAFT");
   assert.equal(approved.reviewedBy?.id, ownerId.toString());
@@ -159,13 +159,13 @@ it("approves without changing stock and receives the purchase exactly once", asy
   assert.equal(inventoryBeforeReceive.quantity.toFixed(3), "1.000");
 
   await assert.rejects(
-    reviewAgentPurchase(purchaseId, ownerId, { action: "APPROVE" }),
+    reviewAgentPurchase(purchaseId, ownerId, { action: "APPROVE" }, "OWNER"),
     (error: unknown) =>
       error instanceof PurchaseServiceError &&
       error.code === "RECOMMENDATION_NOT_PENDING",
   );
 
-  const received = await receivePurchase(purchaseId);
+  const received = await receivePurchase(purchaseId, "OWNER");
   assert.equal(received.status, "RECEIVED");
 
   const inventoryAfterReceive = await prisma.inventory.findUniqueOrThrow({
@@ -184,7 +184,7 @@ it("approves without changing stock and receives the purchase exactly once", asy
   assert.equal(movementsAfterReceive, 1);
 
   await assert.rejects(
-    receivePurchase(purchaseId),
+    receivePurchase(purchaseId, "OWNER"),
     (error: unknown) =>
       error instanceof PurchaseServiceError &&
       error.code === "PURCHASE_NOT_DRAFT",
