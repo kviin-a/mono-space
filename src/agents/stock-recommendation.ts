@@ -20,7 +20,7 @@ export type StockRecommendationIngredient = {
   unit: string;
   minimumStock: Prisma.Decimal;
   purchasePrice: Prisma.Decimal;
-  dailyUsageAverage?: Prisma.Decimal;
+  dailyUsageAverage: Prisma.Decimal;
   defaultSupplierId: bigint | null;
   supplier: { name: string; isActive: boolean } | null;
   currentQuantity: Prisma.Decimal;

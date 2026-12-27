@@ -125,6 +125,21 @@ describe("buildStockRecommendationPreview", () => {
     ]);
   });
 
+  it("reorders above minimum stock when usage is high", () => {
+    const preview = buildStockRecommendationPreview(
+      [
+        ingredient({
+          currentQuantity: new Prisma.Decimal("4"),
+          dailyUsageAverage: new Prisma.Decimal("2"),
+        }),
+      ],
+      new Map(),
+    );
+
+    // titik pesan = max(3, 2 x 3) = 6; jumlah = 6 + 2 x 7 - 4 = 16
+    assert.equal(preview.recommendations[0]?.items[0]?.quantity, "16");
+  });
+
   it("skips supplier totals that exceed the purchase amount limit", () => {
     const preview = buildStockRecommendationPreview(
       [

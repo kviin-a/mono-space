@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getDashboardTimeWindows } from "@/services/dashboard.service";
 import {
   buildStockRecommendationPreview,
+  getReorderPoint,
   indexOpenPurchaseRecords,
   stockRecommendationPreviewsMatch,
   type OpenPurchaseRecord,
@@ -24,6 +25,28 @@ function groupOpenPurchaseItems(
   }));
 
   return indexOpenPurchaseRecords(records);
+}
+
+// Rata-rata pemakaian 14 hari, window sama dengan dashboard.
+async function getDailyUsage(database: Prisma.TransactionClient) {
+  const { usageStart, tomorrowStart } = getDashboardTimeWindows(new Date());
+  const rows = await database.stock_movements.groupBy({
+    by: ["ingredient_id"],
+    where: {
+      movement_type: "SALE_OUT",
+      created_at: { gte: usageStart, lt: tomorrowStart },
+    },
+    _sum: { quantity: true },
+  });
+  const averages = new Map(
+    rows.map((row) => [
+      row.ingredient_id,
+      (row._sum.quantity ?? new Prisma.Decimal(0)).dividedBy(14).toDecimalPlaces(6),
+    ]),
+  );
+
+  return (ingredientId: bigint) =>
+    averages.get(ingredientId) ?? new Prisma.Decimal(0);
 }
 
 export class StockRecommendationPreviewChangedError extends Error {
@@ -75,11 +98,18 @@ export async function getStockSnapshot() {
   const openPurchasesByIngredient =
     groupOpenPurchaseItems(openPurchaseItems);
 
+  const dailyUsage = await getDailyUsage(prisma);
+
   const lowStock = ingredients.flatMap((ingredient) => {
     const currentQuantity =
       ingredient.inventory?.quantity ?? new Prisma.Decimal(0);
 
-    if (!currentQuantity.lessThan(ingredient.minimum_stock)) {
+    const reorderPoint = getReorderPoint(
+      ingredient.minimum_stock,
+      dailyUsage(ingredient.id),
+    );
+
+    if (!currentQuantity.lessThan(reorderPoint)) {
       return [];
     }
 
@@ -156,6 +186,8 @@ export async function getStockRecommendationPreview() {
   const openPurchasesByIngredient =
     groupOpenPurchaseItems(openPurchaseItems);
 
+  const dailyUsage = await getDailyUsage(prisma);
+
   const recommendationIngredients: StockRecommendationIngredient[] =
     ingredients.map((ingredient) => ({
       id: ingredient.id,
@@ -163,6 +195,7 @@ export async function getStockRecommendationPreview() {
       name: ingredient.name,
       unit: ingredient.unit,
       minimumStock: ingredient.minimum_stock,
+      dailyUsageAverage: dailyUsage(ingredient.id),
       purchasePrice: ingredient.purchase_price,
       defaultSupplierId: ingredient.default_supplier_id,
       supplier: ingredient.suppliers
@@ -238,6 +271,8 @@ export async function analyzeStockAndCreateRecommendations(
       const openPurchasesByIngredient =
         groupOpenPurchaseItems(openPurchaseItems);
 
+      const dailyUsage = await getDailyUsage(database);
+
       const preview = buildStockRecommendationPreview(
         ingredients.map((ingredient) => ({
           id: ingredient.id,
@@ -245,6 +280,7 @@ export async function analyzeStockAndCreateRecommendations(
           name: ingredient.name,
           unit: ingredient.unit,
           minimumStock: ingredient.minimum_stock,
+          dailyUsageAverage: dailyUsage(ingredient.id),
           purchasePrice: ingredient.purchase_price,
           defaultSupplierId: ingredient.default_supplier_id,
           supplier: ingredient.suppliers
