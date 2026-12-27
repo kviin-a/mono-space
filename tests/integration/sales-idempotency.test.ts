@@ -12,7 +12,7 @@ let ingredientId: bigint;
 let menuItemId: bigint;
 
 before(async () => {
-  const _owner = await prisma.users.create({
+  await prisma.users.create({
     data: {
       name: `Sales idempotency owner ${suffix}`,
       email: `sales-idem-owner-${suffix}@example.test`,

@@ -1,8 +1,18 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { AdminTranslatedContent } from "@/components/admin-language";
+import {
+  clearSalesIdempotencyKey,
+  endSalesSubmit,
+  formFingerprint,
+  resolveSalesIdempotencyKey,
+  tryBeginSalesSubmit,
+  type SalesIdempotencyState,
+} from "@/lib/sales-idempotency";
+
+export { formFingerprint } from "@/lib/sales-idempotency";
 
 type MenuItem = {
   id: string;
@@ -78,17 +88,6 @@ function validate(values: FormValues): FormErrors {
   return errors;
 }
 
-export function formFingerprint(values: FormValues): string {
-  const normalized = {
-    paymentMethod: values.paymentMethod,
-    notes: values.notes.trim(),
-    items: values.items
-      .map((item) => ({ menuItemId: item.menuItemId, quantity: item.quantity }))
-      .sort((a, b) => a.menuItemId.localeCompare(b.menuItemId)),
-  };
-  return JSON.stringify(normalized);
-}
-
 async function recordSale(
   values: FormValues,
   idempotencyKey: string,
@@ -136,8 +135,8 @@ export function SalesForm({ menuItems }: SalesFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "ok" | "error">("idle");
   const [statusMessage, setStatusMessage] = useState("");
-  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
-  const [payloadFingerprint, setPayloadFingerprint] = useState<string | null>(null);
+  const idempotencyRef = useRef<SalesIdempotencyState | null>(null);
+  const submitLockRef = useRef(false);
 
   const handleChange = useCallback(
     (field: keyof FormValues, value: unknown) => {
@@ -145,9 +144,7 @@ export function SalesForm({ menuItems }: SalesFormProps) {
       setErrors(emptyErrors());
       setStatus("idle");
       setStatusMessage("");
-      // Invalidate the idempotency key when the payload changes.
-      setIdempotencyKey(null);
-      setPayloadFingerprint(null);
+      idempotencyRef.current = clearSalesIdempotencyKey();
     },
     [],
   );
@@ -162,8 +159,7 @@ export function SalesForm({ menuItems }: SalesFormProps) {
       setErrors(emptyErrors());
       setStatus("idle");
       setStatusMessage("");
-      setIdempotencyKey(null);
-      setPayloadFingerprint(null);
+      idempotencyRef.current = clearSalesIdempotencyKey();
     },
     [],
   );
@@ -173,8 +169,7 @@ export function SalesForm({ menuItems }: SalesFormProps) {
     setErrors(emptyErrors());
     setStatus("idle");
     setStatusMessage("");
-    setIdempotencyKey(null);
-    setPayloadFingerprint(null);
+    idempotencyRef.current = clearSalesIdempotencyKey();
   }, []);
 
   const handleRemoveItem = useCallback((index: number) => {
@@ -187,51 +182,49 @@ export function SalesForm({ menuItems }: SalesFormProps) {
     setErrors(emptyErrors());
     setStatus("idle");
     setStatusMessage("");
-    setIdempotencyKey(null);
-    setPayloadFingerprint(null);
+    idempotencyRef.current = clearSalesIdempotencyKey();
   }, []);
 
   const handleSubmit = useCallback(async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!tryBeginSalesSubmit(submitLockRef)) return;
+
     const nextErrors = validate(values);
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       setStatus("error");
       setStatusMessage("Perbaiki kesalahan pada formulir.");
+      endSalesSubmit(submitLockRef);
       return;
     }
 
     const currentFingerprint = formFingerprint(values);
-
-    // Reuse the existing key when the payload is unchanged (retry),
-    // otherwise generate a new key for the new payload.
-    let key = idempotencyKey;
-    if (!key || payloadFingerprint !== currentFingerprint) {
-      key = crypto.randomUUID();
-      setIdempotencyKey(key);
-      setPayloadFingerprint(currentFingerprint);
-    }
+    const idempotency = resolveSalesIdempotencyKey(
+      idempotencyRef.current,
+      currentFingerprint,
+      () => crypto.randomUUID(),
+    );
+    idempotencyRef.current = idempotency;
 
     setIsSubmitting(true);
     setStatus("saving");
     setStatusMessage("Menyimpan transaksi...");
 
-    const result = await recordSale(values, key);
-
+    const result = await recordSale(values, idempotency.key);
     setIsSubmitting(false);
+    endSalesSubmit(submitLockRef);
     if (result.ok) {
       setStatus("ok");
       setStatusMessage("Transaksi berhasil dicatat dan stok telah diperbarui.");
       setValues(emptyForm());
       setErrors(emptyErrors());
-      // Clear the idempotency key after a successful transaction.
-      setIdempotencyKey(null);
-      setPayloadFingerprint(null);
+      idempotencyRef.current = clearSalesIdempotencyKey();
     } else {
       setStatus("error");
       setStatusMessage(result.error ?? "Gagal mencatat penjualan.");
+      // Keep idempotencyRef unchanged so a retry uses the same key.
     }
-  }, [values, idempotencyKey, payloadFingerprint]);
+  }, [values]);
 
   return (
     <AdminTranslatedContent>
