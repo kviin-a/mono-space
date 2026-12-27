@@ -659,6 +659,51 @@ it("does not accept client transaction prices and uses server menu price", async
     "1",
   );
 
+  const inventoryBeforeConcurrent = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  const concurrentKey = `http-concurrent-${Date.now()}`;
+  const [concurrentA, concurrentB] = await Promise.all([
+    fetch(`${baseUrl}/api/transactions`, {
+      method: "POST",
+      headers: {
+        ...headers(ownerCookie),
+        "Content-Type": "application/json",
+        "Idempotency-Key": concurrentKey,
+      },
+      body: JSON.stringify({
+        paymentMethod: "CASH",
+        items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+      }),
+    }),
+    fetch(`${baseUrl}/api/transactions`, {
+      method: "POST",
+      headers: {
+        ...headers(ownerCookie),
+        "Content-Type": "application/json",
+        "Idempotency-Key": concurrentKey,
+      },
+      body: JSON.stringify({
+        paymentMethod: "CASH",
+        items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+      }),
+    }),
+  ]);
+  assert.equal(concurrentA.status, 201);
+  assert.equal(concurrentB.status, 201);
+  const concurrentJsonA = await concurrentA.json();
+  const concurrentJsonB = await concurrentB.json();
+  assert.equal(concurrentJsonA.data.id, concurrentJsonB.data.id);
+  const inventoryAfterConcurrent = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  assert.equal(
+    inventoryBeforeConcurrent.quantity
+      .minus(inventoryAfterConcurrent.quantity)
+      .toString(),
+    "1",
+  );
+
   await prisma.stock_movements.deleteMany({
     where: {
       reference_type: "TRANSACTION",
@@ -666,6 +711,13 @@ it("does not accept client transaction prices and uses server menu price", async
     },
   });
   await prisma.transactions.deleteMany({ where: { id: BigInt(created.data.id) } });
+  await prisma.stock_movements.deleteMany({
+    where: {
+      reference_type: "TRANSACTION",
+      reference_id: BigInt(concurrentJsonA.data.id),
+    },
+  });
+  await prisma.transactions.deleteMany({ where: { id: BigInt(concurrentJsonA.data.id) } });
   await prisma.menu_item_ingredients.deleteMany({ where: { menu_item_id: menuItem.id } });
   await prisma.menu_items.delete({ where: { id: menuItem.id } });
 });
