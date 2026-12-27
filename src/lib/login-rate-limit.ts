@@ -1,5 +1,5 @@
 
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -18,23 +18,21 @@ function hashEmail(email: string): string {
 export async function isLoginBlocked(email: string) {
   const emailHash = hashEmail(email);
 
-  const record = await prisma.login_rate_limits.findUnique({
-    where: { email_hash: emailHash },
-    select: {
-      locked_until: true,
-    },
-  });
+  const rows = await prisma.$queryRaw<
+    { locked_until: Date | null; remaining_seconds: number | null }[]
+  >`
+    SELECT
+      locked_until,
+      CASE
+        WHEN locked_until IS NULL THEN NULL
+        ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), locked_until), 0)
+      END AS remaining_seconds
+    FROM login_rate_limits
+    WHERE email_hash = ${emailHash}
+  `;
+  const record = rows[0];
 
-  if (!record?.locked_until) {
-    return {
-      blocked: false,
-      retryAfter: 0,
-    };
-  }
-
-  const remainingMs = record.locked_until.getTime() - Date.now();
-
-  if (remainingMs <= 0) {
+  if (!record?.locked_until || Number(record.remaining_seconds ?? 0) <= 0) {
     return {
       blocked: false,
       retryAfter: 0,
@@ -43,7 +41,7 @@ export async function isLoginBlocked(email: string) {
 
   return {
     blocked: true,
-    retryAfter: Math.ceil(remainingMs / 1000),
+    retryAfter: Math.max(1, Number(record.remaining_seconds)),
   };
 }
 
@@ -52,6 +50,20 @@ export async function isLoginBlocked(email: string) {
  */
 export async function recordFailedLogin(email: string) {
   const emailHash = hashEmail(email);
+
+  if (randomInt(100) === 0) {
+    try {
+      await prisma.$executeRaw`
+        DELETE FROM login_rate_limits
+        WHERE window_started_at <
+          DATE_SUB(NOW(), INTERVAL ${WINDOW_MINUTES} MINUTE)
+          AND (locked_until IS NULL OR locked_until <= NOW())
+        LIMIT 500
+      `;
+    } catch (error) {
+      console.error("Login rate-limit cleanup failed:", error);
+    }
+  }
 
   await prisma.$executeRaw`
     INSERT INTO login_rate_limits (
@@ -106,7 +118,15 @@ export async function recordFailedLogin(email: string) {
         WHEN locked_until > NOW()
           THEN locked_until
 
-        WHEN failed_attempts >= ${MAX_FAILED_ATTEMPTS}
+        WHEN (locked_until IS NOT NULL AND locked_until <= NOW())
+          THEN NULL
+
+        WHEN window_started_at <= DATE_SUB(
+          NOW(), INTERVAL ${WINDOW_MINUTES} MINUTE
+        )
+          THEN NULL
+
+        WHEN failed_attempts + 1 >= ${MAX_FAILED_ATTEMPTS}
           THEN DATE_ADD(
             NOW(), INTERVAL ${LOCK_MINUTES} MINUTE
           )

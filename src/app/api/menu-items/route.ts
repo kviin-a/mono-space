@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { readBoundedJson } from "@/lib/request-json";
 import { parseIsActiveFilter } from "@/lib/active-filter";
 import {
   createMenuItem,
@@ -242,13 +243,14 @@ export async function POST(request: Request) {
     return errorResponse(403, "FORBIDDEN", "Hanya OWNER yang dapat mengelola menu");
   }
 
-  let body: unknown;
-
-  try {
-    body = await request.json();
-  } catch {
+  const bodyResult = await readBoundedJson(request, 64_000);
+  if (bodyResult.type === "too_large") {
+    return errorResponse(413, "REQUEST_TOO_LARGE", "Data menu terlalu besar");
+  }
+  if (bodyResult.type === "invalid_json") {
     return errorResponse(400, "INVALID_JSON", "Body harus berupa JSON valid");
   }
+  const body = bodyResult.value;
 
   const parsed = parseCreateMenuItem(body);
   if ("error" in parsed) {

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { readBoundedJson } from "@/lib/request-json";
 import {
   deleteMenuItem,
   MenuItemServiceError,
@@ -160,12 +161,14 @@ async function update(
   const id = parseRouteId((await context.params).id);
   if (id === null) return errorResponse(400, "VALIDATION_ERROR", "ID menu tidak valid");
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const bodyResult = await readBoundedJson(request, 64_000);
+  if (bodyResult.type === "too_large") {
+    return errorResponse(413, "REQUEST_TOO_LARGE", "Data menu terlalu besar");
+  }
+  if (bodyResult.type === "invalid_json") {
     return errorResponse(400, "INVALID_JSON", "Body harus berupa JSON valid");
   }
+  const body = bodyResult.value;
   const parsed = parseUpdate(body, partial);
   if ("error" in parsed) return errorResponse(400, "VALIDATION_ERROR", parsed.error);
 

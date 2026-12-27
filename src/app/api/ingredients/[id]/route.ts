@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { readBoundedJson } from "@/lib/request-json";
 import {
   deleteIngredient,
   IngredientServiceError,
@@ -154,7 +155,14 @@ export async function PUT(
 
   let body: unknown;
   try {
-    body = await request.json();
+    const bodyResult = await readBoundedJson(request, 64_000);
+    if (bodyResult.type === "too_large") {
+      return errorResponse(413, "REQUEST_TOO_LARGE", "Data bahan terlalu besar");
+    }
+    if (bodyResult.type === "invalid_json") {
+      throw new Error("INVALID_JSON");
+    }
+    body = bodyResult.value;
   } catch {
     return errorResponse(400, "INVALID_JSON", "Body harus berupa JSON valid");
   }

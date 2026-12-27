@@ -1,7 +1,9 @@
-import { createHash, randomInt } from "node:crypto";
+import { createHash, randomInt, timingSafeEqual as compareTimingSafe } from "node:crypto";
+import { isIP } from "node:net";
 import { prisma } from "@/lib/prisma";
 
-const hourInMilliseconds = 60 * 60 * 1000;
+const API_RATE_LIMIT_MAX_WINDOW_SECONDS = 15 * 60;
+const API_RATE_LIMIT_CLEANUP_LIMIT = 500;
 
 export function hashRateLimitSubject(scope: string, subject: string) {
   return createHash("sha256")
@@ -25,17 +27,19 @@ export async function consumeApiRateLimit(
   }
 
   if (randomInt(100) === 0) {
-    await prisma.$executeRaw`
-      DELETE FROM api_rate_limits
-      WHERE window_started_at < ${
-        new Date(Date.now() - hourInMilliseconds * 24)
-      }
-      LIMIT 500
-    `;
+    try {
+      await prisma.$executeRaw`
+        DELETE FROM api_rate_limits
+        WHERE window_started_at <
+          DATE_SUB(NOW(), INTERVAL ${API_RATE_LIMIT_MAX_WINDOW_SECONDS} SECOND)
+        LIMIT ${API_RATE_LIMIT_CLEANUP_LIMIT}
+      `;
+    } catch (error) {
+      console.error("API rate-limit cleanup failed:", error);
+    }
   }
 
   const subjectHash = hashRateLimitSubject(scope, subject);
-  const now = new Date();
   const windowMilliseconds = windowSeconds * 1000;
 
   return prisma.$transaction(async (database) => {
@@ -51,9 +55,11 @@ export async function consumeApiRateLimit(
     `;
 
     const rows = await database.$queryRaw<
-      { request_count: number; window_started_at: Date }[]
+      { request_count: number; elapsed_seconds: number }[]
     >`
-      SELECT request_count, window_started_at
+      SELECT
+        request_count,
+        TIMESTAMPDIFF(SECOND, window_started_at, NOW()) AS elapsed_seconds
       FROM api_rate_limits
       WHERE subject_hash = ${subjectHash}
       FOR UPDATE
@@ -64,16 +70,18 @@ export async function consumeApiRateLimit(
       throw new Error("Rate limit record could not be loaded");
     }
 
-    const elapsed = now.getTime() - current.window_started_at.getTime();
-    if (elapsed >= windowMilliseconds || elapsed < 0) {
-      await database.api_rate_limits.update({
-        where: { subject_hash: subjectHash },
-        data: {
-          request_count: 1,
-          window_started_at: now,
-          updated_at: now,
-        },
-      });
+    const elapsedMilliseconds = Math.max(
+      0,
+      Number(current.elapsed_seconds) * 1000,
+    );
+    if (elapsedMilliseconds >= windowMilliseconds) {
+      await database.$executeRaw`
+        UPDATE api_rate_limits
+        SET request_count = 1,
+            window_started_at = NOW(),
+            updated_at = NOW()
+        WHERE subject_hash = ${subjectHash}
+      `;
       return { allowed: true, retryAfter: 0 };
     }
 
@@ -82,18 +90,17 @@ export async function consumeApiRateLimit(
         allowed: false,
         retryAfter: Math.max(
           1,
-          Math.ceil((windowMilliseconds - elapsed) / 1000),
+            Math.ceil((windowMilliseconds - elapsedMilliseconds) / 1000),
         ),
       };
     }
 
-    await database.api_rate_limits.update({
-      where: { subject_hash: subjectHash },
-      data: {
-        request_count: { increment: 1 },
-        updated_at: now,
-      },
-    });
+    await database.$executeRaw`
+      UPDATE api_rate_limits
+      SET request_count = request_count + 1,
+          updated_at = NOW()
+      WHERE subject_hash = ${subjectHash}
+    `;
 
     return { allowed: true, retryAfter: 0 };
   });
@@ -110,15 +117,54 @@ export function rateLimitResponse(
   );
 }
 
-export function getClientIp(request: Request) {
-  const realIp = request.headers.get("x-real-ip")?.trim();
+function normalizeIp(value: string | null): string | null {
+  if (!value) return null;
+  const normalized = value.trim();
+  if (!normalized || normalized.length > 45) return null;
+  return isIP(normalized) ? normalized : null;
+}
+
+export function getClientIp(request: Request): string {
+  const trustedProxySecret = process.env.TRUSTED_PROXY_SHARED_SECRET?.trim();
+
+  if (!trustedProxySecret) {
+    return "unknown";
+  }
+
+  const suppliedSecret = request.headers
+    .get("x-mono-space-proxy-secret")
+    ?.trim();
+
+  if (
+    suppliedSecret?.length !== trustedProxySecret.length ||
+    !suppliedSecret ||
+    !timingSafeEqual(suppliedSecret, trustedProxySecret)
+  ) {
+    return "unknown";
+  }
+
+  const dedicatedIp = normalizeIp(
+    request.headers.get("x-mono-space-client-ip"),
+  );
+  if (dedicatedIp) return dedicatedIp;
+
+  const realIp = normalizeIp(request.headers.get("x-real-ip"));
   if (realIp) return realIp;
 
-  const forwarded = request.headers
-    .get("x-forwarded-for")
-    ?.split(",")
+  const forwardedFor = request.headers.get("x-forwarded-for")?.trim();
+  if (!forwardedFor || forwardedFor.length > 255) return "unknown";
+
+  const addresses = forwardedFor
+    .split(",")
     .map((address) => address.trim())
     .filter(Boolean);
+  if (addresses.length !== 1) return "unknown";
 
-  return forwarded?.at(-1) ?? "unknown";
+  return normalizeIp(addresses[0]) ?? "unknown";
+}
+
+function timingSafeEqual(left: string, right: string) {
+  const leftHash = createHash("sha256").update(left).digest();
+  const rightHash = createHash("sha256").update(right).digest();
+  return compareTimingSafe(leftHash, rightHash);
 }

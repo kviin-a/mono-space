@@ -70,7 +70,29 @@ OWNER_EMAIL=""
 OWNER_PASSWORD=""
 GOOGLE_GENERATIVE_AI_API_KEY=""
 GEMINI_MODEL="gemini-helium"
+TRUSTED_PROXY_SHARED_SECRET=""
 ```
+
+In production, set `APP_ORIGIN` to the public HTTPS origin. Set
+`TRUSTED_PROXY_SHARED_SECRET` only when a trusted reverse proxy or hosting
+platform overwrites `X-Mono-Space-Client-IP` and
+`X-Mono-Space-Proxy-Secret`. If the secret is not configured, forwarded IP
+headers are ignored and IP-based limiter protection uses an unknown subject
+fallback. This is a fail-conservative tradeoff: configure trusted proxy headers
+before exposing the public chat and login endpoints.
+
+Reverse proxy deployment requirements:
+
+- Remove incoming `X-Mono-Space-Client-IP`, `X-Mono-Space-Proxy-Secret`,
+  `X-Real-IP`, and `X-Forwarded-For` headers, then set the client IP and proxy
+  secret using the provider's trusted proxy configuration.
+- Set `X-Mono-Space-Client-IP` to exactly one validated IPv4 or IPv6 address.
+- Set `X-Mono-Space-Proxy-Secret` to the exact value of
+  `TRUSTED_PROXY_SHARED_SECRET`.
+- Do not expose the application directly around the proxy.
+- Platform hosting can set the same headers at its managed proxy boundary if
+  the platform supports header replacement. If it does not, leave trusted proxy
+  mode disabled and do not assume forwarded headers are trustworthy.
 
 Jangan commit `.env`. Gunakan `.env.example` sebagai format konfigurasi tanpa kredensial nyata.
 Untuk membuat akun owner saat seed, isi ketiga variabel `OWNER_*` di `.env` dengan nama, email, dan password unik minimal 12 karakter. Akun owner hanya dibuat jika email tersebut belum ada; seeder tidak mengubah password akun existing.

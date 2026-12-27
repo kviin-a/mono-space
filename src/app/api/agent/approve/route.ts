@@ -4,6 +4,7 @@ import {
   reviewAgentPurchase,
 } from "@/services/purchase.service";
 import { parseAgentPurchaseDecision } from "./validation";
+import { readBoundedJson } from "@/lib/request-json";
 
 function errorResponse(status: number, code: string, message: string) {
   return Response.json(
@@ -24,12 +25,14 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const bodyResult = await readBoundedJson(request, 16_384);
+  if (bodyResult.type === "too_large") {
+    return errorResponse(413, "REQUEST_TOO_LARGE", "Body terlalu besar");
+  }
+  if (bodyResult.type === "invalid_json") {
     return errorResponse(400, "INVALID_JSON", "Body harus berupa JSON valid");
   }
+  const body = bodyResult.value;
 
   const parsed = parseAgentPurchaseDecision(body);
   if ("error" in parsed) {

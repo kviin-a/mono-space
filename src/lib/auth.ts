@@ -55,6 +55,10 @@ function getConfiguredOrigin(): string | null {
       return null;
     }
 
+    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
+      return null;
+    }
+
     return url.origin;
   } catch {
     return null;
@@ -147,6 +151,15 @@ function hashSessionToken(token: string) {
 export async function createLoginSession(userId: bigint) {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + sessionLifetimeMs);
+
+  await prisma.user_sessions.deleteMany({
+    where: {
+      user_id: userId,
+      expires_at: {
+        lte: new Date(),
+      },
+    },
+  });
 
   await prisma.user_sessions.create({
     data: {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { after, before, it } from "node:test";
 import { Prisma } from "@prisma/client";
 import { POST as postShopChat } from "@/app/api/shop/chat/route";
@@ -10,6 +10,11 @@ import {
   hashRateLimitSubject,
   rateLimitResponse,
 } from "@/lib/api-rate-limit";
+import {
+  clearLoginFailures,
+  isLoginBlocked,
+  recordFailedLogin,
+} from "@/lib/login-rate-limit";
 import {
   createIngredient,
   IngredientServiceError,
@@ -624,6 +629,62 @@ it("enforces a shared rate limit atomically across concurrent requests", async (
   ]);
   assert.equal(results.filter((result) => result.allowed).length, 1);
   assert.equal(results.filter((result) => !result.allowed).length, 1);
+});
+
+it("locks only on the fifth login failure and does not extend an active lock", async () => {
+  const email = `login-lock-${suffix}@example.test`;
+  await clearLoginFailures(email);
+
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    const status = await recordFailedLogin(email);
+    assert.equal(status.blocked, false, `failure ${attempt} must not lock`);
+  }
+
+  const fifth = await recordFailedLogin(email);
+  assert.equal(fifth.blocked, true);
+  assert.ok(fifth.retryAfter >= 899 && fifth.retryAfter <= 900);
+
+  const locked = await isLoginBlocked(email);
+  assert.equal(locked.blocked, true);
+  assert.ok(locked.retryAfter >= 899 && locked.retryAfter <= 900);
+  await clearLoginFailures(email);
+});
+
+it("reset login failure state after its 15-minute window expires", async () => {
+  const email = `login-expiry-${suffix}@example.test`;
+  await clearLoginFailures(email);
+
+  await prisma.login_rate_limits.create({
+    data: {
+      email_hash: createHash("sha256").update(email).digest("hex"),
+      failed_attempts: 4,
+      window_started_at: new Date(Date.now() - 16 * 60 * 1000),
+      locked_until: null,
+    },
+  });
+
+  const status = await recordFailedLogin(email);
+  assert.equal(status.blocked, false);
+
+  const record = await prisma.login_rate_limits.findUniqueOrThrow({
+    where: { email_hash: createHash("sha256").update(email).digest("hex") },
+  });
+  assert.equal(record.failed_attempts, 1);
+  assert.equal(record.locked_until, null);
+  await clearLoginFailures(email);
+});
+
+it("handles parallel login failures atomically", async () => {
+  const email = `login-parallel-${suffix}@example.test`;
+  await clearLoginFailures(email);
+
+  await Promise.all(
+    Array.from({ length: 20 }, async () => recordFailedLogin(email)),
+  );
+
+  const finalStatus = await isLoginBlocked(email);
+  assert.equal(finalStatus.blocked, true);
+  await clearLoginFailures(email);
 });
 
 it("rejects oversized shop chat streams without Content-Length", async () => {

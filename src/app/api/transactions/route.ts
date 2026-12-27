@@ -1,4 +1,5 @@
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { readBoundedJson } from "@/lib/request-json";
 import {
   createTransaction,
   listTransactions,
@@ -193,13 +194,14 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
-  let body: unknown;
-
-  try {
-    body = await request.json();
-  } catch {
+  const bodyResult = await readBoundedJson(request, 64_000);
+  if (bodyResult.type === "too_large") {
+    return errorResponse(413, "REQUEST_TOO_LARGE", "Data transaksi terlalu besar");
+  }
+  if (bodyResult.type === "invalid_json") {
     return errorResponse(400, "INVALID_JSON", "Body harus berupa JSON valid");
   }
+  const body = bodyResult.value;
 
   const parsed = parseCreateTransaction(body);
   if ("error" in parsed) {
