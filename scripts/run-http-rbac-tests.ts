@@ -69,6 +69,7 @@ async function main() {
         "--import",
         "tsx",
         "--test",
+        "--test-reporter=tap",
         "--test-concurrency=1",
         "tests/integration/http-rbac.test.ts",
       ],

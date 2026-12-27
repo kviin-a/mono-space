@@ -88,6 +88,7 @@ runNode([
   "tests/integration/purchase-workflow.test.ts",
   "tests/integration/dashboard.test.ts",
   "tests/integration/backend-hardening.test.ts",
+  "tests/integration/inventory-transactions.test.ts",
 ]);
 
 console.log("Running HTTP RBAC integration tests...");

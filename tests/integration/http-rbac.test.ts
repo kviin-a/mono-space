@@ -57,6 +57,19 @@ async function login(email: string, password: string, ip: string) {
 }
 
 before(async () => {
+  await prisma.login_rate_limits.deleteMany({
+    where: { email_hash: { in: [hashLoginEmail(ownerEmail), hashLoginEmail(staffEmail)] } },
+  });
+  await prisma.api_rate_limits.deleteMany({
+    where: {
+      subject_hash: {
+        in: [
+          hashSubject("login-ip", "203.0.113.60"),
+          hashSubject("login-ip", "203.0.113.61"),
+        ],
+      },
+    },
+  });
   await prisma.users.upsert({
     where: { email: ownerEmail },
     update: {
@@ -119,6 +132,11 @@ before(async () => {
         inventory: { create: { quantity: "10.000" } },
       },
     }));
+  await prisma.inventory.upsert({
+    where: { ingredient_id: ingredient.id },
+    create: { ingredient_id: ingredient.id, quantity: "10.000" },
+    update: { quantity: "10.000" },
+  });
   ingredientId = ingredient.id;
 
   ownerCookie = await login(ownerEmail, "HTTP-RBAC-Owner-123", "203.0.113.51");
@@ -143,6 +161,28 @@ after(async () => {
   await prisma.purchases.deleteMany({
     where: { invoice_number: { startsWith: "HTTP-RBAC-" } },
   });
+  const priceMenuItems = await prisma.menu_items.findMany({
+    where: { sku: { startsWith: "HTTP-RBAC-PRICE-" } },
+    select: { id: true },
+  });
+  const priceMenuIds = priceMenuItems.map((menuItem) => menuItem.id);
+  const priceTransactions = await prisma.transactions.findMany({
+    where: { transaction_items: { some: { menu_item_id: { in: priceMenuIds } } } },
+    select: { id: true },
+  });
+  await prisma.stock_movements.deleteMany({
+    where: { reference_type: "TRANSACTION", reference_id: { in: priceTransactions.map((transaction) => transaction.id) } },
+  });
+  await prisma.transaction_items.deleteMany({
+    where: { menu_item_id: { in: priceMenuIds } },
+  });
+  await prisma.transactions.deleteMany({
+    where: { id: { in: priceTransactions.map((transaction) => transaction.id) } },
+  });
+  await prisma.menu_item_ingredients.deleteMany({
+    where: { OR: [{ ingredient_id: ingredientId }, { menu_item_id: { in: priceMenuIds } }] },
+  });
+  await prisma.menu_items.deleteMany({ where: { id: { in: priceMenuIds } } });
   await prisma.inventory.deleteMany({ where: { ingredient_id: ingredientId } });
   await prisma.ingredients.deleteMany({ where: { sku: ingredientSku } });
   await prisma.suppliers.deleteMany({
@@ -547,4 +587,50 @@ it("does not expose supplier or financial fields to STAFF", async () => {
   assert.equal(purchaseResponse.status, 200);
   const purchaseText = await purchaseResponse.text();
   assert.doesNotMatch(purchaseText, /subtotal|unitPrice|purchasePrice|Sensitive Contact/);
+});
+
+it("does not accept client transaction prices and uses server menu price", async () => {
+  const menuItem = await prisma.menu_items.create({
+    data: {
+      sku: `HTTP-RBAC-PRICE-${Date.now()}`,
+      name: "HTTP RBAC Server Price",
+      selling_price: "42.50",
+      menu_item_ingredients: {
+        create: { ingredient_id: ingredientId, quantity: "1.000" },
+      },
+    },
+  });
+
+  const tampered = await fetch(`${baseUrl}/api/transactions`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      paymentMethod: "CASH",
+      items: [{ menuItemId: menuItem.id.toString(), quantity: 1, unitPrice: 0.01 }],
+    }),
+  });
+  assert.equal(tampered.status, 400);
+
+  const serverPriced = await fetch(`${baseUrl}/api/transactions`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      paymentMethod: "CASH",
+      items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+    }),
+  });
+  assert.equal(serverPriced.status, 201);
+  const created = await serverPriced.json();
+  assert.equal(Number(created.data.totalAmount), 42.5);
+  assert.equal(Number(created.data.items[0].unitPrice), 42.5);
+
+  await prisma.stock_movements.deleteMany({
+    where: {
+      reference_type: "TRANSACTION",
+      reference_id: BigInt(created.data.id),
+    },
+  });
+  await prisma.transactions.deleteMany({ where: { id: BigInt(created.data.id) } });
+  await prisma.menu_item_ingredients.deleteMany({ where: { menu_item_id: menuItem.id } });
+  await prisma.menu_items.delete({ where: { id: menuItem.id } });
 });
