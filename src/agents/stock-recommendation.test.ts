@@ -17,6 +17,7 @@ const ingredient = (
   unit: "kg",
   minimumStock: new Prisma.Decimal("3"),
   purchasePrice: new Prisma.Decimal("12.50"),
+  dailyUsageAverage: new Prisma.Decimal(0),
   defaultSupplierId: BigInt(10),
   supplier: { name: "Supplier A", isActive: true },
   currentQuantity: new Prisma.Decimal("1.25"),

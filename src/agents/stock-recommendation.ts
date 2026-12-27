@@ -7,6 +7,7 @@ export type StockRecommendationIngredient = {
   unit: string;
   minimumStock: Prisma.Decimal;
   purchasePrice: Prisma.Decimal;
+  dailyUsageAverage: Prisma.Decimal;
   defaultSupplierId: bigint | null;
   supplier: { name: string; isActive: boolean } | null;
   currentQuantity: Prisma.Decimal;
@@ -94,7 +95,14 @@ export function buildStockRecommendationPreview(
   const skipped: SkippedItem[] = [];
 
   for (const ingredient of ingredients) {
-    if (!ingredient.currentQuantity.lessThan(ingredient.minimumStock)) {
+    const leadTimeDays = new Prisma.Decimal(3);
+    const coverDays = new Prisma.Decimal(7);
+    const usageDuringLead = ingredient.dailyUsageAverage.mul(leadTimeDays);
+    const reorderPoint = ingredient.minimumStock.greaterThan(usageDuringLead)
+      ? ingredient.minimumStock
+      : usageDuringLead;
+
+    if (!ingredient.currentQuantity.lessThan(reorderPoint)) {
       continue;
     }
 
@@ -135,16 +143,24 @@ export function buildStockRecommendationPreview(
       continue;
     }
 
-    const quantity = ingredient.minimumStock.minus(
-      ingredient.currentQuantity,
-    );
+    const quantity = reorderPoint
+      .plus(ingredient.dailyUsageAverage.mul(coverDays))
+      .minus(ingredient.currentQuantity)
+      .toDecimalPlaces(3);
+    const daysUntilEmpty =
+      ingredient.dailyUsageAverage.greaterThan(0)
+        ? ingredient.currentQuantity
+            .dividedBy(ingredient.dailyUsageAverage)
+            .toDecimalPlaces(2)
+            .toString()
+        : "tidak diketahui";
     const lineTotal = quantity
       .mul(ingredient.purchasePrice)
       .toDecimalPlaces(2);
     const reason =
-      `Stok ${ingredient.currentQuantity.toString()} ${ingredient.unit} di bawah ` +
-      `minimum ${ingredient.minimumStock.toString()} ${ingredient.unit}; ` +
-      `rekomendasi mengisi selisih ${quantity.toString()} ${ingredient.unit}.`;
+      `Pemakaian harian ${ingredient.dailyUsageAverage.toString()} ${ingredient.unit}; ` +
+      `stok diperkirakan habis dalam ${daysUntilEmpty} hari; ` +
+      `rekomendasi mengisi ${quantity.toString()} ${ingredient.unit}.`;
     const item: PreviewItem = {
       ingredientId: ingredient.id.toString(),
       sku: ingredient.sku,
