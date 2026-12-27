@@ -603,7 +603,11 @@ it("does not accept client transaction prices and uses server menu price", async
 
   const tampered = await fetch(`${baseUrl}/api/transactions`, {
     method: "POST",
-    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    headers: {
+      ...headers(ownerCookie),
+      "Content-Type": "application/json",
+      "Idempotency-Key": `http-tampered-${Date.now()}`,
+    },
     body: JSON.stringify({
       paymentMethod: "CASH",
       items: [{ menuItemId: menuItem.id.toString(), quantity: 1, unitPrice: 0.01 }],
@@ -611,9 +615,17 @@ it("does not accept client transaction prices and uses server menu price", async
   });
   assert.equal(tampered.status, 400);
 
+  const idempotencyKey = `http-server-price-${Date.now()}`;
+  const inventoryBefore = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
   const serverPriced = await fetch(`${baseUrl}/api/transactions`, {
     method: "POST",
-    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    headers: {
+      ...headers(ownerCookie),
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
     body: JSON.stringify({
       paymentMethod: "CASH",
       items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
@@ -623,6 +635,29 @@ it("does not accept client transaction prices and uses server menu price", async
   const created = await serverPriced.json();
   assert.equal(Number(created.data.totalAmount), 42.5);
   assert.equal(Number(created.data.items[0].unitPrice), 42.5);
+
+  const retry = await fetch(`${baseUrl}/api/transactions`, {
+    method: "POST",
+    headers: {
+      ...headers(ownerCookie),
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify({
+      paymentMethod: "CASH",
+      items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+    }),
+  });
+  assert.equal(retry.status, 201);
+  const retried = await retry.json();
+  assert.equal(retried.data.id, created.data.id);
+  const inventoryAfter = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  assert.equal(
+    inventoryBefore.quantity.minus(inventoryAfter.quantity).toString(),
+    "1",
+  );
 
   await prisma.stock_movements.deleteMany({
     where: {

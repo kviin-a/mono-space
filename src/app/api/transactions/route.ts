@@ -194,6 +194,19 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim();
+  if (
+    !idempotencyKey ||
+    idempotencyKey.length > 128 ||
+    !/^[A-Za-z0-9_-]+$/.test(idempotencyKey)
+  ) {
+    return errorResponse(
+      400,
+      "IDEMPOTENCY_KEY_REQUIRED",
+      "Header Idempotency-Key harus berisi 1-128 karakter alfanumerik, _ atau -",
+    );
+  }
+
   const bodyResult = await readBoundedJson(request, 64_000);
   if (bodyResult.type === "too_large") {
     return errorResponse(413, "REQUEST_TOO_LARGE", "Data transaksi terlalu besar");
@@ -210,7 +223,7 @@ export async function POST(request: Request) {
 
   try {
     const data = await createTransaction(
-      parsed.value,
+      { ...parsed.value, idempotencyKey },
       auth.user.role,
       auth.user.id,
     );

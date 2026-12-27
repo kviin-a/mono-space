@@ -172,24 +172,60 @@ it("allows only one of two concurrent sales to consume final stock", async () =>
   assert.equal(Number(inventory.quantity.toString()), 0);
 });
 
-it("documents duplicate retry behavior until idempotency is implemented", async () => {
+it("returns the existing sale for duplicate idempotency retries", async () => {
   await setStock("2.000");
   const input = {
     paymentMethod: "CASH" as const,
     notes: null,
     items: [{ menuItemId, quantity: 1 }],
+    idempotencyKey: `inventory-retry-${suffix}`,
   };
 
-  await createTransaction(input, "OWNER", userId);
-  await createTransaction(input, "OWNER", userId);
+  const beforeCount = await prisma.transactions.count({
+    where: { created_by: userId },
+  });
+  const first = await createTransaction(input, "OWNER", userId);
+  const retry = await createTransaction(input, "OWNER", userId);
 
   const inventory = await prisma.inventory.findUniqueOrThrow({
     where: { ingredient_id: ingredientId },
   });
-  assert.equal(Number(inventory.quantity.toString()), 0);
+  assert.equal(Number(inventory.quantity.toString()), 1);
+  assert.equal(first.id, retry.id);
 
   const transactions = await prisma.transactions.count({
     where: { created_by: userId },
   });
-  assert.ok(transactions >= 2);
+  assert.equal(transactions, beforeCount + 1);
+});
+
+it("rejects reuse of an idempotency key with different request data", async () => {
+  await setStock("5.000");
+  const key = `inventory-conflict-${suffix}`;
+  await createTransaction(
+    {
+      paymentMethod: "CASH",
+      notes: null,
+      items: [{ menuItemId, quantity: 1 }],
+      idempotencyKey: key,
+    },
+    "OWNER",
+    userId,
+  );
+
+  await assert.rejects(
+    createTransaction(
+      {
+        paymentMethod: "CASH",
+        notes: "different",
+        items: [{ menuItemId, quantity: 1 }],
+        idempotencyKey: key,
+      },
+      "OWNER",
+      userId,
+    ),
+    (error: unknown) =>
+      error instanceof TransactionServiceError &&
+      error.code === "IDEMPOTENCY_KEY_REUSED",
+  );
 });
