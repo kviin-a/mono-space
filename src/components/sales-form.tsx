@@ -22,7 +22,7 @@ type MenuItem = {
 
 type PaymentMethod = "CASH" | "QRIS" | "DEBIT" | "CREDIT" | "TRANSFER" | "OTHER";
 
-type FormValues = {
+export type FormValues = {
   paymentMethod: PaymentMethod;
   notes: string;
   items: Array<{ menuItemId: string; quantity: number }>;
@@ -78,9 +78,21 @@ function validate(values: FormValues): FormErrors {
   return errors;
 }
 
-async function recordSale(values: FormValues): Promise<{ ok: boolean; error?: string; data?: unknown }> {
-  const idempotencyKey = crypto.randomUUID();
+export function formFingerprint(values: FormValues): string {
+  const normalized = {
+    paymentMethod: values.paymentMethod,
+    notes: values.notes.trim(),
+    items: values.items
+      .map((item) => ({ menuItemId: item.menuItemId, quantity: item.quantity }))
+      .sort((a, b) => a.menuItemId.localeCompare(b.menuItemId)),
+  };
+  return JSON.stringify(normalized);
+}
 
+async function recordSale(
+  values: FormValues,
+  idempotencyKey: string,
+): Promise<{ ok: boolean; error?: string; data?: unknown }> {
   try {
     const response = await fetch("/api/transactions", {
       method: "POST",
@@ -124,6 +136,8 @@ export function SalesForm({ menuItems }: SalesFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "ok" | "error">("idle");
   const [statusMessage, setStatusMessage] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [payloadFingerprint, setPayloadFingerprint] = useState<string | null>(null);
 
   const handleChange = useCallback(
     (field: keyof FormValues, value: unknown) => {
@@ -131,6 +145,9 @@ export function SalesForm({ menuItems }: SalesFormProps) {
       setErrors(emptyErrors());
       setStatus("idle");
       setStatusMessage("");
+      // Invalidate the idempotency key when the payload changes.
+      setIdempotencyKey(null);
+      setPayloadFingerprint(null);
     },
     [],
   );
@@ -145,6 +162,8 @@ export function SalesForm({ menuItems }: SalesFormProps) {
       setErrors(emptyErrors());
       setStatus("idle");
       setStatusMessage("");
+      setIdempotencyKey(null);
+      setPayloadFingerprint(null);
     },
     [],
   );
@@ -154,6 +173,8 @@ export function SalesForm({ menuItems }: SalesFormProps) {
     setErrors(emptyErrors());
     setStatus("idle");
     setStatusMessage("");
+    setIdempotencyKey(null);
+    setPayloadFingerprint(null);
   }, []);
 
   const handleRemoveItem = useCallback((index: number) => {
@@ -166,6 +187,8 @@ export function SalesForm({ menuItems }: SalesFormProps) {
     setErrors(emptyErrors());
     setStatus("idle");
     setStatusMessage("");
+    setIdempotencyKey(null);
+    setPayloadFingerprint(null);
   }, []);
 
   const handleSubmit = useCallback(async (event: React.FormEvent) => {
@@ -178,11 +201,22 @@ export function SalesForm({ menuItems }: SalesFormProps) {
       return;
     }
 
+    const currentFingerprint = formFingerprint(values);
+
+    // Reuse the existing key when the payload is unchanged (retry),
+    // otherwise generate a new key for the new payload.
+    let key = idempotencyKey;
+    if (!key || payloadFingerprint !== currentFingerprint) {
+      key = crypto.randomUUID();
+      setIdempotencyKey(key);
+      setPayloadFingerprint(currentFingerprint);
+    }
+
     setIsSubmitting(true);
     setStatus("saving");
     setStatusMessage("Menyimpan transaksi...");
 
-    const result = await recordSale(values);
+    const result = await recordSale(values, key);
 
     setIsSubmitting(false);
     if (result.ok) {
@@ -190,11 +224,14 @@ export function SalesForm({ menuItems }: SalesFormProps) {
       setStatusMessage("Transaksi berhasil dicatat dan stok telah diperbarui.");
       setValues(emptyForm());
       setErrors(emptyErrors());
+      // Clear the idempotency key after a successful transaction.
+      setIdempotencyKey(null);
+      setPayloadFingerprint(null);
     } else {
       setStatus("error");
       setStatusMessage(result.error ?? "Gagal mencatat penjualan.");
     }
-  }, [values]);
+  }, [values, idempotencyKey, payloadFingerprint]);
 
   return (
     <AdminTranslatedContent>
