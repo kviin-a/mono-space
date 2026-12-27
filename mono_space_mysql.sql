@@ -2,6 +2,8 @@
 -- MONO SPACE - MySQL Database
 -- Database: mono_space
 -- Engine: InnoDB | Charset: utf8mb4
+-- For new databases only. Use Prisma Migrate to update an existing database;
+-- CREATE TABLE IF NOT EXISTS does not synchronize existing tables.
 -- =========================================================
 
 CREATE DATABASE IF NOT EXISTS mono_space
@@ -19,7 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
   role ENUM('OWNER', 'STAFF') NOT NULL DEFAULT 'OWNER',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
 -- 2. INGREDIENT CATEGORIES
@@ -28,7 +30,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name VARCHAR(100) NOT NULL UNIQUE,
   description TEXT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
 -- 3. SUPPLIERS
@@ -42,7 +44,7 @@ CREATE TABLE IF NOT EXISTS suppliers (
   notes TEXT NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_suppliers_name (name)
 ) ENGINE=InnoDB;
 
@@ -58,7 +60,7 @@ CREATE TABLE IF NOT EXISTS ingredients (
   purchase_price DECIMAL(14,2) NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_ingredients_category FOREIGN KEY (category_id) REFERENCES categories(id)
     ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT fk_ingredients_supplier FOREIGN KEY (default_supplier_id) REFERENCES suppliers(id)
@@ -71,7 +73,7 @@ CREATE TABLE IF NOT EXISTS inventory (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   ingredient_id BIGINT UNSIGNED NOT NULL UNIQUE,
   quantity DECIMAL(12,3) NOT NULL DEFAULT 0,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_inventory_ingredient FOREIGN KEY (ingredient_id) REFERENCES ingredients(id)
     ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
@@ -101,16 +103,21 @@ CREATE TABLE IF NOT EXISTS purchases (
   supplier_id BIGINT UNSIGNED NOT NULL,
   invoice_number VARCHAR(100) NULL UNIQUE,
   purchase_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  status ENUM('DRAFT', 'RECEIVED', 'CANCELLED') NOT NULL DEFAULT 'DRAFT',
+  status ENUM('DRAFT', 'PENDING_APPROVAL', 'RECEIVED', 'CANCELLED') NOT NULL DEFAULT 'DRAFT',
   subtotal DECIMAL(14,2) NOT NULL DEFAULT 0,
   notes TEXT NULL,
   created_by BIGINT UNSIGNED NULL,
+  reviewed_by BIGINT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_purchases_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id)
     ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT fk_purchases_user FOREIGN KEY (created_by) REFERENCES users(id)
     ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT fk_purchases_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id)
+    ON UPDATE CASCADE ON DELETE SET NULL,
+  INDEX fk_purchases_reviewer (reviewed_by),
   INDEX idx_purchases_date (purchase_date),
   INDEX idx_purchases_status (status)
 ) ENGINE=InnoDB;
@@ -139,7 +146,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
   description TEXT NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
 -- 10. MENU ITEM INGREDIENTS (recipe / bill of materials)
@@ -210,7 +217,7 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
   user_id BIGINT UNSIGNED NOT NULL,
   title VARCHAR(200) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_ai_conversations_user FOREIGN KEY (user_id) REFERENCES users(id)
     ON UPDATE CASCADE ON DELETE CASCADE,
   INDEX idx_ai_conversations_user_date (user_id, updated_at)
@@ -242,6 +249,37 @@ CREATE TABLE IF NOT EXISTS stock_predictions (
   CONSTRAINT fk_stock_predictions_ingredient FOREIGN KEY (ingredient_id) REFERENCES ingredients(id)
     ON UPDATE CASCADE ON DELETE RESTRICT,
   INDEX idx_stock_predictions_ingredient_date (ingredient_id, predicted_for)
+) ENGINE=InnoDB;
+
+-- 17. USER SESSIONS
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at DATETIME NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES users(id)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  INDEX idx_user_sessions_user_expiry (user_id, expires_at)
+) ENGINE=InnoDB;
+
+-- 18. LOGIN RATE LIMITS
+CREATE TABLE IF NOT EXISTS login_rate_limits (
+  email_hash CHAR(64) NOT NULL PRIMARY KEY,
+  failed_attempts INT NOT NULL DEFAULT 0,
+  window_started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  locked_until DATETIME NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_login_rate_limits_locked (locked_until)
+) ENGINE=InnoDB;
+
+-- 19. API RATE LIMITS
+CREATE TABLE IF NOT EXISTS api_rate_limits (
+  subject_hash CHAR(64) NOT NULL PRIMARY KEY,
+  request_count INT UNSIGNED NOT NULL DEFAULT 0,
+  window_started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_api_rate_limits_window (window_started_at)
 ) ENGINE=InnoDB;
 
 -- =========================================================
