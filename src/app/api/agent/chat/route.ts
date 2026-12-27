@@ -5,6 +5,11 @@ import {
   streamText,
   toTextStream,
 } from "ai";
+import { getStockSnapshot } from "@/agents/stock-monitor.agent";
+import {
+  classifyTerminalRequest,
+  formatStockSnapshot,
+} from "@/agents/terminal-request";
 import {
   createMonoSpaceAgentTools,
   MONO_SPACE_AGENT_INSTRUCTIONS,
@@ -85,6 +90,36 @@ export async function POST(request: Request) {
       "Terlalu banyak pesan. Coba lagi sebentar.",
     );
   }
+
+// Jalur cepat: pertanyaan kondisi stok tidak perlu menunggu Gemini.
+const lastUserMessage = [...parsed.value]
+  .reverse()
+  .find((message) => message.role === "user");
+
+if (
+  lastUserMessage &&
+  classifyTerminalRequest(lastUserMessage.content) === "stock-snapshot"
+) {
+  try {
+    const snapshot = await getStockSnapshot();
+
+    return new Response(formatStockSnapshot(snapshot), {
+      status: 200,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    console.error("POST /api/agent/chat stock snapshot failed:", error);
+
+    return errorResponse(
+      500,
+      "STOCK_SNAPSHOT_FAILED",
+      "Gagal mengambil data stok dari database.",
+    );
+  }
+}
 
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
     return errorResponse(
