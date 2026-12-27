@@ -98,6 +98,7 @@ export async function POST(request: Request) {
   const { tools } = createMonoSpaceAgentTools({
     userId: auth.user.id,
     role: auth.user.role,
+    canCreateRecommendations: auth.user.role === "OWNER",
   });
 
   try {
