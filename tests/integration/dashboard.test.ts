@@ -14,7 +14,13 @@ after(async () => {
 
 it("aggregates dashboard stock, sales, and usage from database records", async () => {
   const suffix = randomUUID().replace(/-/g, "");
-  const now = new Date("2026-12-26T10:00:00.000Z");
+  const latestExistingTransaction = await prisma.transactions.findFirst({
+    orderBy: [{ transaction_date: "desc" }, { id: "desc" }],
+    select: { transaction_date: true },
+  });
+  const now = latestExistingTransaction
+    ? new Date(latestExistingTransaction.transaction_date.getTime() + 24 * 60 * 60 * 1000)
+    : new Date("2026-12-26T10:00:00.000Z");
   const windows = getDashboardTimeWindows(now);
   const ingredientIds: bigint[] = [];
   const transactionCodes = [
