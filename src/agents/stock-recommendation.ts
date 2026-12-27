@@ -1,5 +1,18 @@
 import { Prisma } from "@prisma/client";
 
+export const LEAD_TIME_DAYS = 3;
+export const COVER_DAYS = 7;
+
+export function getReorderPoint(
+  minimumStock: Prisma.Decimal,
+  dailyUsageAverage: Prisma.Decimal,
+) {
+  const usageDuringLead = dailyUsageAverage.mul(LEAD_TIME_DAYS);
+  return minimumStock.greaterThan(usageDuringLead)
+    ? minimumStock
+    : usageDuringLead;
+}
+
 export type StockRecommendationIngredient = {
   id: bigint;
   sku: string;
@@ -7,7 +20,7 @@ export type StockRecommendationIngredient = {
   unit: string;
   minimumStock: Prisma.Decimal;
   purchasePrice: Prisma.Decimal;
-  dailyUsageAverage: Prisma.Decimal;
+  dailyUsageAverage?: Prisma.Decimal;
   defaultSupplierId: bigint | null;
   supplier: { name: string; isActive: boolean } | null;
   currentQuantity: Prisma.Decimal;
@@ -95,12 +108,10 @@ export function buildStockRecommendationPreview(
   const skipped: SkippedItem[] = [];
 
   for (const ingredient of ingredients) {
-    const leadTimeDays = new Prisma.Decimal(3);
-    const coverDays = new Prisma.Decimal(7);
-    const usageDuringLead = ingredient.dailyUsageAverage.mul(leadTimeDays);
-    const reorderPoint = ingredient.minimumStock.greaterThan(usageDuringLead)
-      ? ingredient.minimumStock
-      : usageDuringLead;
+    const reorderPoint = getReorderPoint(
+      ingredient.minimumStock,
+      ingredient.dailyUsageAverage ?? new Prisma.Decimal(0),
+    );
 
     if (!ingredient.currentQuantity.lessThan(reorderPoint)) {
       continue;
@@ -144,13 +155,15 @@ export function buildStockRecommendationPreview(
     }
 
     const quantity = reorderPoint
-      .plus(ingredient.dailyUsageAverage.mul(coverDays))
+      .plus((ingredient.dailyUsageAverage ?? new Prisma.Decimal(0)).mul(COVER_DAYS))
       .minus(ingredient.currentQuantity)
       .toDecimalPlaces(3);
+    const dailyUsageAverage =
+      ingredient.dailyUsageAverage ?? new Prisma.Decimal(0);
     const daysUntilEmpty =
-      ingredient.dailyUsageAverage.greaterThan(0)
+      dailyUsageAverage.greaterThan(0)
         ? ingredient.currentQuantity
-            .dividedBy(ingredient.dailyUsageAverage)
+            .dividedBy(dailyUsageAverage)
             .toDecimalPlaces(2)
             .toString()
         : "tidak diketahui";
@@ -158,7 +171,7 @@ export function buildStockRecommendationPreview(
       .mul(ingredient.purchasePrice)
       .toDecimalPlaces(2);
     const reason =
-      `Pemakaian harian ${ingredient.dailyUsageAverage.toString()} ${ingredient.unit}; ` +
+      `Pemakaian harian ${dailyUsageAverage.toString()} ${ingredient.unit}; ` +
       `stok diperkirakan habis dalam ${daysUntilEmpty} hari; ` +
       `rekomendasi mengisi ${quantity.toString()} ${ingredient.unit}.`;
     const item: PreviewItem = {
