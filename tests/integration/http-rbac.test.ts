@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { after, before, it } from "node:test";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
+import { clearLoginFailures } from "@/lib/login-rate-limit";
+import { hashRateLimitSubject as hashApiSubject } from "@/lib/api-rate-limit";
 
 const baseUrl = process.env.HTTP_RBAC_BASE_URL!;
 const proxySecret = "mono-space-http-rbac-test-secret";
@@ -15,6 +17,14 @@ let ownerCookie = "";
 let staffCookie = "";
 let supplierId = BigInt(0);
 let ingredientId = BigInt(0);
+
+function hashSubject(scope: string, subject: string) {
+  return hashApiSubject(scope, subject);
+}
+
+function hashLoginEmail(email: string) {
+  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+}
 
 function headers(cookie = "", ip = "203.0.113.50") {
   const result: Record<string, string> = {
@@ -116,6 +126,55 @@ before(async () => {
 });
 
 after(async () => {
+  const purchases = await prisma.purchases.findMany({
+    where: { invoice_number: { startsWith: "HTTP-RBAC-" } },
+    select: { id: true },
+  });
+  const purchaseIds = purchases.map((purchase) => purchase.id);
+
+  await prisma.stock_movements.deleteMany({
+    where: {
+      OR: [
+        { reference_type: "PURCHASE", reference_id: { in: purchaseIds } },
+        { ingredient_id: ingredientId },
+      ],
+    },
+  });
+  await prisma.purchases.deleteMany({
+    where: { invoice_number: { startsWith: "HTTP-RBAC-" } },
+  });
+  await prisma.inventory.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.ingredients.deleteMany({ where: { sku: ingredientSku } });
+  await prisma.suppliers.deleteMany({
+    where: { name: { startsWith: "HTTP RBAC" } },
+  });
+  await prisma.categories.deleteMany({ where: { name: "HTTP RBAC" } });
+  await prisma.login_rate_limits.deleteMany({
+    where: {
+      email_hash: {
+        in: [
+          hashLoginEmail(ownerEmail),
+          hashLoginEmail(staffEmail),
+        ],
+      },
+    },
+  });
+  await prisma.api_rate_limits.deleteMany({
+    where: {
+      subject_hash: {
+        in: [
+          hashSubject("login-ip", "203.0.113.51"),
+          hashSubject("login-ip", "203.0.113.52"),
+          hashSubject("login-ip", "203.0.113.53"),
+          hashSubject("login-ip", "203.0.113.60"),
+          hashSubject("login-ip", "203.0.113.61"),
+        ],
+      },
+    },
+  });
+  await prisma.users.deleteMany({
+    where: { email: { in: [ownerEmail, staffEmail] } },
+  });
   await prisma.$disconnect();
 });
 
@@ -209,6 +268,229 @@ it("allows STAFF to view purchases and create DRAFT purchases", async () => {
   assert.equal(createResponse.status, 201);
   const created = await createResponse.json();
   assert.equal(created.data.status, "DRAFT");
+});
+
+it("allows OWNER receipt exactly once and increments stock once", async () => {
+  const inventoryBefore = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  const createResponse = await fetch(`${baseUrl}/api/purchases`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      supplierId: supplierId.toString(),
+      invoiceNumber: `HTTP-RBAC-OWNER-RECEIVE-${Date.now()}`,
+      items: [{
+        ingredientId: ingredientId.toString(),
+        quantity: 2.5,
+        unitPrice: 100,
+      }],
+    }),
+  });
+  assert.equal(createResponse.status, 201);
+  const created = await createResponse.json();
+  assert.equal(created.data.status, "DRAFT");
+
+  const receiveResponse = await fetch(
+    `${baseUrl}/api/purchases/${created.data.id}/receive`,
+    {
+      method: "POST",
+      headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+      body: "{}",
+    },
+  );
+  assert.equal(receiveResponse.status, 200);
+  const received = await receiveResponse.json();
+  assert.equal(received.data.status, "RECEIVED");
+
+  const inventoryAfter = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  assert.equal(
+    inventoryAfter.quantity.minus(inventoryBefore.quantity).toString(),
+    "2.5",
+  );
+  const movements = await prisma.stock_movements.count({
+    where: {
+      reference_type: "PURCHASE",
+      reference_id: BigInt(created.data.id),
+      movement_type: "PURCHASE_IN",
+    },
+  });
+  assert.equal(movements, 1);
+
+  const secondReceive = await fetch(
+    `${baseUrl}/api/purchases/${created.data.id}/receive`,
+    {
+      method: "POST",
+      headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+      body: "{}",
+    },
+  );
+  assert.equal(secondReceive.status, 409);
+  const inventoryUnchanged = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  assert.equal(inventoryUnchanged.quantity.toString(), inventoryAfter.quantity.toString());
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: {
+        reference_type: "PURCHASE",
+        reference_id: BigInt(created.data.id),
+        movement_type: "PURCHASE_IN",
+      },
+    }),
+    1,
+  );
+});
+
+async function createPendingRecommendation(prefix: string) {
+  return prisma.purchases.create({
+    data: {
+      supplier_id: supplierId,
+      invoice_number: `${prefix}-${Date.now()}`,
+      status: "PENDING_APPROVAL",
+      subtotal: "100.00",
+      created_by: (await prisma.users.findUniqueOrThrow({
+        where: { email: ownerEmail },
+      })).id,
+      purchase_items: {
+        create: [{
+          ingredient_id: ingredientId,
+          quantity: "1.000",
+          unit_price: "100.00",
+          line_total: "100.00",
+        }],
+      },
+    },
+    include: { purchase_items: true },
+  });
+}
+
+it("allows OWNER to approve, reject, and edit recommendations", async () => {
+  const approve = await createPendingRecommendation("HTTP-RBAC-APPROVE");
+  const approveResponse = await fetch(`${baseUrl}/api/agent/approve`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({ purchaseId: approve.id.toString(), action: "APPROVE" }),
+  });
+  assert.equal(approveResponse.status, 200);
+  const approved = await prisma.purchases.findUniqueOrThrow({
+    where: { id: approve.id },
+  });
+  assert.equal(approved.status, "DRAFT");
+  assert.ok(approved.reviewed_at);
+
+  const reject = await createPendingRecommendation("HTTP-RBAC-REJECT");
+  const rejectResponse = await fetch(`${baseUrl}/api/agent/approve`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({ purchaseId: reject.id.toString(), action: "REJECT" }),
+  });
+  assert.equal(rejectResponse.status, 200);
+  const rejected = await prisma.purchases.findUniqueOrThrow({
+    where: { id: reject.id },
+  });
+  assert.equal(rejected.status, "CANCELLED");
+  assert.ok(rejected.reviewed_at);
+
+  const edit = await createPendingRecommendation("HTTP-RBAC-EDIT");
+  const editItem = edit.purchase_items[0];
+  const editResponse = await fetch(`${baseUrl}/api/agent/approve`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      purchaseId: edit.id.toString(),
+      action: "EDIT",
+      items: [{ purchaseItemId: editItem.id.toString(), quantity: 2.5 }],
+    }),
+  });
+  assert.equal(editResponse.status, 200);
+  const edited = await prisma.purchases.findUniqueOrThrow({
+    where: { id: edit.id },
+    include: { purchase_items: true },
+  });
+  assert.equal(edited.status, "PENDING_APPROVAL");
+  assert.equal(Number(edited.purchase_items[0].quantity.toString()), 2.5);
+  assert.equal(Number(edited.subtotal.toString()), 250);
+});
+
+it("allows STAFF to view recommendations but blocks mutations", async () => {
+  const recommendation = await createPendingRecommendation("HTTP-RBAC-STAFF-VIEW");
+  const listResponse = await fetch(`${baseUrl}/api/purchases`, {
+    headers: headers(staffCookie),
+  });
+  assert.equal(listResponse.status, 200);
+  const list = await listResponse.json();
+  assert.ok(list.data.some((purchase: { id: string }) =>
+    purchase.id === recommendation.id.toString(),
+  ));
+
+  for (const action of ["APPROVE", "REJECT"]) {
+    const response = await fetch(`${baseUrl}/api/agent/approve`, {
+      method: "POST",
+      headers: { ...headers(staffCookie), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        purchaseId: recommendation.id.toString(),
+        action,
+      }),
+    });
+    assert.equal(response.status, 403);
+  }
+
+  const editResponse = await fetch(`${baseUrl}/api/agent/approve`, {
+    method: "POST",
+    headers: { ...headers(staffCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      purchaseId: recommendation.id.toString(),
+      action: "EDIT",
+      items: [{
+        purchaseItemId: recommendation.purchase_items[0].id.toString(),
+        quantity: 2,
+      }],
+    }),
+  });
+  assert.equal(editResponse.status, 403);
+});
+
+it("locks at the fifth login failure and resets after the window", async () => {
+  await clearLoginFailures(staffEmail);
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    const response = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { ...headers("", "203.0.113.60"), "Content-Type": "application/json" },
+      body: JSON.stringify({ email: staffEmail, password: "wrong-password" }),
+    });
+    assert.equal(response.status, 401, `failure ${attempt}`);
+  }
+
+  const fifth = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { ...headers("", "203.0.113.60"), "Content-Type": "application/json" },
+    body: JSON.stringify({ email: staffEmail, password: "wrong-password" }),
+  });
+  assert.equal(fifth.status, 429);
+
+  await clearLoginFailures(staffEmail);
+  await prisma.login_rate_limits.create({
+    data: {
+      email_hash: hashLoginEmail(staffEmail),
+      failed_attempts: 4,
+      window_started_at: new Date(Date.now() - 16 * 60 * 1000),
+      locked_until: null,
+    },
+  });
+  const reset = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { ...headers("", "203.0.113.61"), "Content-Type": "application/json" },
+    body: JSON.stringify({ email: staffEmail, password: "wrong-password" }),
+  });
+  assert.equal(reset.status, 401);
+  const record = await prisma.login_rate_limits.findUniqueOrThrow({
+    where: { email_hash: hashLoginEmail(staffEmail) },
+  });
+  assert.equal(record.failed_attempts, 1);
+  assert.equal(record.locked_until, null);
 });
 
 it("blocks STAFF purchase receipt and AI recommendation edit/review", async () => {
