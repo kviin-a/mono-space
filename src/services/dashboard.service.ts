@@ -109,9 +109,9 @@ export function summarizeIngredientStock(
       ? "OUT_OF_STOCK"
       : exactDaysOfCover?.lessThanOrEqualTo(criticalCoverDays)
         ? "CRITICAL"
-        : currentQuantity.lessThanOrEqualTo(minimumStock)
-          ? "LOW_STOCK"
-          : "NORMAL";
+         : currentQuantity.lessThan(minimumStock)
+           ? "LOW_STOCK"
+           : "NORMAL";
 
   return {
     dailyUsageAverage,
@@ -380,7 +380,7 @@ export async function getDashboardOverview(
     trackedIngredients: inventoryItems.length,
 
     ingredientsBelowMinimum: inventoryItems.filter((item) =>
-      new Prisma.Decimal(item.currentQuantity).lessThanOrEqualTo(
+      new Prisma.Decimal(item.currentQuantity).lessThan(
         new Prisma.Decimal(item.minimumStock),
       ),
     ).length,

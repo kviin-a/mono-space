@@ -24,7 +24,7 @@ export async function listStockAlerts() {
       ingredient.inventory?.quantity ?? new Prisma.Decimal(0);
     const isOutOfStock = quantity.lessThanOrEqualTo(0);
     const isLowStock =
-      !isOutOfStock && quantity.lessThanOrEqualTo(ingredient.minimum_stock);
+      !isOutOfStock && quantity.lessThan(ingredient.minimum_stock);
 
     if (!isOutOfStock && !isLowStock) {
       return [];

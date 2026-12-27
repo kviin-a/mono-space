@@ -128,15 +128,6 @@ export async function POST(request: Request) {
   let limit: Awaited<ReturnType<typeof consumeApiRateLimit>>;
   try {
     const clientIp = getClientIp(request);
-    if (clientIp === "unknown") {
-      return errorResponse(
-        503,
-        "CLIENT_IP_UNAVAILABLE",
-        locale === "id"
-          ? "Identitas jaringan permintaan tidak dapat diverifikasi."
-          : "The request network identity could not be verified.",
-      );
-    }
     limit = await consumeApiRateLimit(
       "shop-chat",
       clientIp,

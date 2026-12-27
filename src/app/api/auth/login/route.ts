@@ -146,14 +146,6 @@ if (originError) {
 
   try {
     const clientIp = getClientIp(request);
-    if (clientIp === "unknown") {
-      return errorResponse(
-        request,
-        503,
-        "CLIENT_IP_UNAVAILABLE",
-        "Identitas jaringan permintaan tidak dapat diverifikasi",
-      );
-    }
 
     let ipLimit: Awaited<ReturnType<typeof consumeApiRateLimit>>;
     try {

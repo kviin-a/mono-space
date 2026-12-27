@@ -21,6 +21,7 @@ const navigation: Array<{
   { label: "Ingredients", href: "/ingredients", icon: "coffee" },
   { label: "Purchases", href: "/purchases", icon: "receipt_long" },
   { label: "Transactions", href: "/transactions", icon: "point_of_sale" },
+  { label: "Sales", href: "/sales", icon: "add" },
   { label: "Suppliers", href: "/suppliers", icon: "local_shipping" },
   { label: "Stock Alerts", href: "/alerts", icon: "warning" },
   { label: "Reports", href: "/reports", icon: "bar_chart" },
@@ -38,6 +39,7 @@ const pageTitles: Record<string, string> = {
   "/purchases": "Purchases",
   "/suppliers": "Suppliers",
   "/transactions": "Transactions",
+  "/sales": "Sales",
   "/reports": "Reports",
   "/settings": "Settings",
 };

@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import { AdminTranslatedContent } from "@/components/admin-language";
 import { StatusBadge } from "@/components/inventory-ui";
 import { listMenuItems } from "@/services/menu-item.service";
+import { requireWorkspacePageUser } from "@/lib/workspace-page-auth";
 
 function formatCurrency(value: string) {
   return new Intl.NumberFormat("id-ID", {
@@ -12,6 +13,7 @@ function formatCurrency(value: string) {
 }
 
 export async function AdminMenuManagement() {
+  await requireWorkspacePageUser();
   await io();
   const menuItems = await listMenuItems();
 
