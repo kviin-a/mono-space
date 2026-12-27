@@ -15,7 +15,7 @@ import {
   getClientIp,
   rateLimitResponse,
 } from "@/lib/api-rate-limit";
-import { readBoundedJson } from "@/lib/request-json";
+import { readBoundedForm, readBoundedJson } from "@/lib/request-json";
 
 const dummyPasswordHash =
   "scrypt$32768$8$1$00000000000000000000000000000000$" +
@@ -73,30 +73,16 @@ if (originError) {
   let body: unknown;
 
   if (formSubmission) {
-    try {
-      const contentLength = Number(request.headers.get("content-length") ?? "");
-      if (Number.isSafeInteger(contentLength) && contentLength > 16_384) {
-        return errorResponse(
-          request,
-          413,
-          "REQUEST_TOO_LARGE",
-          "Body login terlalu besar",
-        );
-      }
-      const buffer = await request.arrayBuffer();
-      if (buffer.byteLength > 16_384) {
-        return errorResponse(
-          request,
-          413,
-          "REQUEST_TOO_LARGE",
-          "Body login terlalu besar",
-        );
-      }
-      const form = await new Response(buffer, {
-        headers: { "content-type": request.headers.get("content-type") ?? "application/x-www-form-urlencoded" },
-      }).formData();
-      body = Object.fromEntries(form.entries());
-    } catch {
+    const formResult = await readBoundedForm(request, 16_384);
+    if (formResult.type === "too_large") {
+      return errorResponse(
+        request,
+        413,
+        "REQUEST_TOO_LARGE",
+        "Body login terlalu besar",
+      );
+    }
+    if (formResult.type === "invalid_form") {
       return errorResponse(
         request,
         400,
@@ -104,6 +90,7 @@ if (originError) {
         "Body form tidak valid",
       );
     }
+    body = Object.fromEntries(formResult.value.entries());
   } else {
     const bodyResult = await readBoundedJson(request, 16_384);
     if (bodyResult.type === "too_large") {
@@ -159,32 +146,39 @@ if (originError) {
 
   try {
     const clientIp = getClientIp(request);
-    if (clientIp !== "unknown") {
-      let ipLimit: Awaited<ReturnType<typeof consumeApiRateLimit>>;
-      try {
-        ipLimit = await consumeApiRateLimit(
-          "login-ip",
-          clientIp,
-          20,
-          15 * 60,
-        );
-      } catch (error) {
-        console.error("POST /api/auth/login IP rate limit failed:", error);
-        return errorResponse(
-          request,
-          503,
-          "RATE_LIMIT_UNAVAILABLE",
-          "Pembatasan permintaan login tidak tersedia",
-        );
-      }
+    if (clientIp === "unknown") {
+      return errorResponse(
+        request,
+        503,
+        "CLIENT_IP_UNAVAILABLE",
+        "Identitas jaringan permintaan tidak dapat diverifikasi",
+      );
+    }
 
-      if (!ipLimit.allowed) {
-        return rateLimitResponse(
-          ipLimit.retryAfter,
-          "LOGIN_IP_RATE_LIMITED",
-          "Terlalu banyak percobaan login dari jaringan ini",
-        );
-      }
+    let ipLimit: Awaited<ReturnType<typeof consumeApiRateLimit>>;
+    try {
+      ipLimit = await consumeApiRateLimit(
+        "login-ip",
+        clientIp,
+        20,
+        15 * 60,
+      );
+    } catch (error) {
+      console.error("POST /api/auth/login IP rate limit failed:", error);
+      return errorResponse(
+        request,
+        503,
+        "RATE_LIMIT_UNAVAILABLE",
+        "Pembatasan permintaan login tidak tersedia",
+      );
+    }
+
+    if (!ipLimit.allowed) {
+      return rateLimitResponse(
+        ipLimit.retryAfter,
+        "LOGIN_IP_RATE_LIMITED",
+        "Terlalu banyak percobaan login dari jaringan ini",
+      );
     }
 
     // 1. Periksa apakah email sedang diblokir.

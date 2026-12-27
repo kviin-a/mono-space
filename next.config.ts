@@ -25,7 +25,8 @@ const nextConfig: NextConfig = {
           "form-action 'self'; " +
           "frame-ancestors 'none'; " +
           "object-src 'none'; " +
-          "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+          "script-src 'self' 'unsafe-inline'" +
+          (process.env.NODE_ENV === "production" ? "; " : " 'unsafe-eval'; ") +
           "style-src 'self' 'unsafe-inline'; " +
           "img-src 'self' data: blob:; " +
           "font-src 'self' data:; " +

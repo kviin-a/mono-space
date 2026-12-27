@@ -74,4 +74,11 @@ describe("getClientIp", () => {
       delete process.env.TRUSTED_PROXY_SHARED_SECRET;
     }
   });
+
+  it("uses a fail-closed policy for unknown IP identities", () => {
+    delete process.env.TRUSTED_PROXY_SHARED_SECRET;
+    assert.equal(getClientIp(request({
+      "x-real-ip": "203.0.113.10",
+    })), "unknown");
+  });
 });
