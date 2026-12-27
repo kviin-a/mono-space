@@ -199,6 +199,50 @@ it("returns the existing sale for duplicate idempotency retries", async () => {
   assert.equal(transactions, beforeCount + 1);
 });
 
+it("handles concurrent idempotency retries with the same key", async () => {
+  await setStock("2.000");
+  const input = {
+    paymentMethod: "CASH" as const,
+    notes: null,
+    items: [{ menuItemId, quantity: 1 }],
+    idempotencyKey: `inventory-concurrent-${suffix}`,
+  };
+
+  const beforeCount = await prisma.transactions.count({
+    where: { created_by: userId },
+  });
+  const beforeMovements = await prisma.stock_movements.count({
+    where: { created_by: userId },
+  });
+
+  const results = await Promise.allSettled([
+    createTransaction(input, "OWNER", userId),
+    createTransaction(input, "OWNER", userId),
+  ]);
+
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+  const [first, second] = results.map((r) =>
+    r.status === "fulfilled" ? r.value : null,
+  );
+  assert.ok(first && second);
+  assert.equal(first.id, second.id);
+
+  const transactions = await prisma.transactions.count({
+    where: { created_by: userId },
+  });
+  assert.equal(transactions, beforeCount + 1);
+
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  assert.equal(Number(inventory.quantity.toString()), 1);
+
+  const movements = await prisma.stock_movements.count({
+    where: { created_by: userId },
+  });
+  assert.equal(movements, beforeMovements + 1);
+});
+
 it("rejects reuse of an idempotency key with different request data", async () => {
   await setStock("5.000");
   const key = `inventory-conflict-${suffix}`;
