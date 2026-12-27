@@ -59,7 +59,11 @@ export async function POST(
   }
 
   try {
-    const data = await receivePurchase(purchaseId, auth.user.role);
+    const data = await receivePurchase(
+      purchaseId,
+      auth.user.role,
+      auth.user.id,
+    );
 
     return Response.json({
       success: true,

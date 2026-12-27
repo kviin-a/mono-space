@@ -138,6 +138,7 @@ export async function listPurchases(role: PurchaseViewerRole) {
 export async function createPurchase(
   input: CreatePurchaseInput,
   role: PurchaseViewerRole,
+  userId: bigint,
 ) {
   const lines = input.items.map((item) => {
     const quantity = new Prisma.Decimal(item.quantity);
@@ -219,6 +220,7 @@ export async function createPurchase(
         status: "DRAFT",
         subtotal,
         notes: input.notes,
+        created_by: userId,
         purchase_items: {
           create: lines.map((item) => ({
             ingredient_id: item.ingredientId,
@@ -247,6 +249,7 @@ export async function createPurchase(
 export async function receivePurchase(
   purchaseId: bigint,
   role: PurchaseViewerRole,
+  userId: bigint,
 ) {
   if (role !== "OWNER") {
     throw new PurchaseServiceError(
@@ -346,6 +349,7 @@ export async function receivePurchase(
         reference_type: "PURCHASE",
         reference_id: purchaseId,
         notes: "Stok bertambah dari penerimaan pembelian",
+        created_by: userId,
       })),
     });
 

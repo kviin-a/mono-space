@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, it } from "node:test";
 import { Prisma } from "@prisma/client";
+import { POST as postShopChat } from "@/app/api/shop/chat/route";
+import { parseIsActiveFilter } from "@/lib/active-filter";
 import { prisma } from "@/lib/prisma";
 import {
   consumeApiRateLimit,
@@ -9,7 +11,9 @@ import {
   rateLimitResponse,
 } from "@/lib/api-rate-limit";
 import {
+  createIngredient,
   IngredientServiceError,
+  listIngredients,
   updateIngredient,
   deleteIngredient,
 } from "@/services/ingredient.service";
@@ -17,6 +21,7 @@ import {
   MenuItemServiceError,
   createMenuItem,
   deleteMenuItem,
+  listMenuItems,
   updateMenuItem,
 } from "@/services/menu-item.service";
 import {
@@ -27,18 +32,26 @@ import {
   reviewAgentPurchase,
 } from "@/services/purchase.service";
 import {
+  createTransaction,
+  TransactionServiceError,
+} from "@/services/transaction.service";
+import {
   deleteSupplier,
+  listSuppliers,
   SupplierPermissionError,
   updateSupplier,
 } from "@/services/supplier.service";
 
 const suffix = randomUUID().replace(/-/g, "");
 let ownerId: bigint;
+let staffId: bigint;
 let supplierId: bigint;
 let categoryId: bigint;
 let ingredientId: bigint;
 let menuItemId: bigint;
+let inactiveIngredientMenuItemId: bigint | undefined;
 let transactionId: bigint;
+let auditTransactionId: bigint | undefined;
 let draftPurchaseId: bigint;
 let pendingPurchaseId: bigint;
 
@@ -54,14 +67,16 @@ before(async () => {
   });
   ownerId = owner.id;
 
-  await prisma.users.create({
+  const staff = await prisma.users.create({
     data: {
       name: `Hardening staff ${suffix}`,
       email: `hardening-staff-${suffix}@example.test`,
       password_hash: "integration-test-only",
       role: "STAFF",
     },
+    select: { id: true },
   });
+  staffId = staff.id;
 
   const category = await prisma.categories.create({
     data: { name: `Hardening category ${suffix}` },
@@ -75,35 +90,21 @@ before(async () => {
   });
   supplierId = supplier.id;
 
-  const ingredient = await prisma.ingredients.create({
-    data: {
-      category_id: categoryId,
-      default_supplier_id: supplierId,
+  const ingredient = await createIngredient(
+    {
+      categoryId,
+      supplierId,
       sku: `HARD-ING-${suffix}`,
       name: `Hardening ingredient ${suffix}`,
       unit: "kg",
-      minimum_stock: new Prisma.Decimal("2.000"),
-      purchase_price: new Prisma.Decimal("4.50"),
+      minimumStock: 2,
+      purchasePrice: 4.5,
+      initialQuantity: 6.5,
     },
-    select: { id: true },
-  });
-  ingredientId = ingredient.id;
-
-  await prisma.inventory.create({
-    data: {
-      ingredient_id: ingredientId,
-      quantity: new Prisma.Decimal("6.500"),
-    },
-  });
-  await prisma.stock_movements.create({
-    data: {
-      ingredient_id: ingredientId,
-      movement_type: "ADJUSTMENT_IN",
-      quantity: new Prisma.Decimal("6.500"),
-      reference_type: "HARDENING_TEST",
-      notes: suffix,
-    },
-  });
+    "OWNER",
+    ownerId,
+  );
+  ingredientId = BigInt(ingredient.id);
 
   const menuItem = await createMenuItem(
     {
@@ -142,6 +143,7 @@ before(async () => {
       items: [{ ingredientId, quantity: 1, unitPrice: 4.5 }],
     },
     "STAFF",
+    staffId,
   );
   draftPurchaseId = BigInt(draft.id);
 
@@ -183,6 +185,11 @@ after(async () => {
     if (transactionId) {
       await prisma.transactions.deleteMany({ where: { id: transactionId } });
     }
+    if (auditTransactionId) {
+      await prisma.transactions.deleteMany({
+        where: { id: auditTransactionId },
+      });
+    }
     if (supplierId) {
       await prisma.purchases.deleteMany({
         where: { supplier_id: supplierId },
@@ -193,6 +200,14 @@ after(async () => {
         where: { menu_item_id: menuItemId },
       });
       await prisma.menu_items.deleteMany({ where: { id: menuItemId } });
+    }
+    if (inactiveIngredientMenuItemId) {
+      await prisma.menu_item_ingredients.deleteMany({
+        where: { menu_item_id: inactiveIngredientMenuItemId },
+      });
+      await prisma.menu_items.deleteMany({
+        where: { id: inactiveIngredientMenuItemId },
+      });
     }
     if (ingredientId) {
       await prisma.stock_movements.deleteMany({
@@ -267,6 +282,19 @@ it("deactivates a supplier with ingredient and purchase history", async () => {
     await prisma.purchases.count({ where: { id: draftPurchaseId } }),
     1,
   );
+});
+
+it("attributes the initial stock movement to the ingredient creator", async () => {
+  assert.ok(ingredientId);
+  const movement = await prisma.stock_movements.findFirstOrThrow({
+    where: {
+      ingredient_id: ingredientId,
+      reference_type: "INITIAL_STOCK",
+      reference_id: ingredientId,
+    },
+    select: { created_by: true },
+  });
+  assert.equal(movement.created_by, ownerId);
 });
 
 it("allows OWNER ingredient updates, rejects STAFF, and leaves inventory unchanged", async () => {
@@ -346,6 +374,36 @@ it("allows OWNER menu edits while preserving transaction snapshots", async () =>
   assert.equal(item.menu_item_id, menuItemId);
 });
 
+it("attributes transactions and sale stock movements to the creating user", async () => {
+  assert.ok(menuItemId);
+  assert.ok(staffId);
+  const transaction = await createTransaction(
+    {
+      paymentMethod: "CASH",
+      notes: null,
+      items: [{ menuItemId, quantity: 1 }],
+    },
+    "STAFF",
+    staffId,
+  );
+  auditTransactionId = BigInt(transaction.id);
+  const createdTransaction = await prisma.transactions.findUniqueOrThrow({
+    where: { id: auditTransactionId },
+    select: { created_by: true },
+  });
+  assert.equal(createdTransaction.created_by, staffId);
+
+  const movements = await prisma.stock_movements.findMany({
+    where: {
+      reference_type: "TRANSACTION",
+      reference_id: auditTransactionId,
+    },
+    select: { created_by: true },
+  });
+  assert.equal(movements.length, 1);
+  assert.equal(movements[0]?.created_by, staffId);
+});
+
 it("rejects STAFF menu mutations and soft-deletes menu with transaction history", async () => {
   assert.ok(menuItemId);
   await assert.rejects(
@@ -389,6 +447,21 @@ it("rejects STAFF menu mutations and soft-deletes menu with transaction history"
     }),
     1,
   );
+  await assert.rejects(
+    createTransaction(
+      {
+        paymentMethod: "CASH",
+        notes: null,
+        items: [{ menuItemId, quantity: 1 }],
+      },
+      "STAFF",
+      staffId,
+    ),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "MENU_ITEM_NOT_FOUND",
+  );
 });
 
 it("keeps an ingredient and its stock history when deleting a used ingredient", async () => {
@@ -409,7 +482,10 @@ it("keeps an ingredient and its stock history when deleting a used ingredient", 
   );
   assert.equal(
     await prisma.stock_movements.count({
-      where: { ingredient_id: ingredientId },
+      where: {
+        ingredient_id: ingredientId,
+        reference_type: "INITIAL_STOCK",
+      },
     }),
     1,
   );
@@ -418,8 +494,110 @@ it("keeps an ingredient and its stock history when deleting a used ingredient", 
       where: { ingredient_id: ingredientId },
       select: { quantity: true },
     })).quantity.toFixed(3),
-    "6.500",
+    "6.300",
   );
+
+  const inactiveIngredientMenuItem = await prisma.menu_items.create({
+    data: {
+      sku: `HARD-INACTIVE-RECIPE-${suffix}`,
+      name: `Inactive recipe menu ${suffix}`,
+      selling_price: new Prisma.Decimal("1.00"),
+      menu_item_ingredients: {
+        create: {
+          ingredient_id: ingredientId,
+          quantity: new Prisma.Decimal("0.100"),
+        },
+      },
+    },
+    select: { id: true },
+  });
+  inactiveIngredientMenuItemId = inactiveIngredientMenuItem.id;
+
+  await assert.rejects(
+    createTransaction(
+      {
+        paymentMethod: "CASH",
+        notes: null,
+        items: [{ menuItemId: inactiveIngredientMenuItem.id, quantity: 1 }],
+      },
+      "STAFF",
+      staffId,
+    ),
+    (error: unknown) =>
+      error instanceof TransactionServiceError &&
+      error.code === "INGREDIENT_INACTIVE",
+  );
+});
+
+it("filters inactive records while the unfiltered service default remains inclusive", async () => {
+  assert.ok(ingredientId);
+  assert.ok(supplierId);
+  assert.ok(menuItemId);
+
+  const inactiveIngredients = await listIngredients("OWNER", false);
+  const inactiveSuppliers = await listSuppliers("OWNER", false);
+  const inactiveMenuItems = await listMenuItems(false);
+  assert.ok(inactiveIngredients.some((item) => item.id === ingredientId.toString()));
+  assert.ok(inactiveSuppliers.some((item) => item.id === supplierId.toString()));
+  assert.ok(inactiveMenuItems.some((item) => item.id === menuItemId.toString()));
+
+  const activeIngredients = await listIngredients("OWNER", true);
+  const activeSuppliers = await listSuppliers("OWNER", true);
+  const activeMenuItems = await listMenuItems(true);
+  assert.equal(activeIngredients.some((item) => item.id === ingredientId.toString()), false);
+  assert.equal(activeSuppliers.some((item) => item.id === supplierId.toString()), false);
+  assert.equal(activeMenuItems.some((item) => item.id === menuItemId.toString()), false);
+  assert.ok(
+    (await listIngredients("OWNER")).some(
+      (item) => item.id === ingredientId.toString(),
+    ),
+  );
+  assert.deepEqual(
+    parseIsActiveFilter(new Request("http://localhost/api/suppliers")),
+    { value: undefined },
+  );
+  assert.deepEqual(
+    parseIsActiveFilter(
+      new Request("http://localhost/api/suppliers?isActive=false"),
+    ),
+    { value: false },
+  );
+  assert.deepEqual(
+    parseIsActiveFilter(
+      new Request("http://localhost/api/suppliers?isActive=all"),
+    ),
+    { value: undefined },
+  );
+  assert.ok(
+    "error" in
+      parseIsActiveFilter(
+        new Request("http://localhost/api/suppliers?isActive=inactive"),
+      ),
+  );
+
+  const activeSupplier = await prisma.suppliers.create({
+    data: { name: `Hardening active supplier ${suffix}` },
+    select: { id: true },
+  });
+  try {
+    await assert.rejects(
+      createPurchase(
+        {
+          supplierId: activeSupplier.id,
+          invoiceNumber: `HARD-INACTIVE-ING-${suffix}`,
+          notes: null,
+          items: [{ ingredientId, quantity: 1, unitPrice: 1 }],
+        },
+        "STAFF",
+        staffId,
+      ),
+      (error: unknown) =>
+        error instanceof PurchaseServiceError &&
+        error.code === "INGREDIENT_INACTIVE",
+    );
+  } finally {
+    await prisma.suppliers.delete({ where: { id: activeSupplier.id } });
+  }
 });
 
 it("returns HTTP 429 when a shared rate limit is exhausted", async () => {
@@ -448,14 +626,49 @@ it("enforces a shared rate limit atomically across concurrent requests", async (
   assert.equal(results.filter((result) => !result.allowed).length, 1);
 });
 
+it("rejects oversized shop chat streams without Content-Length", async () => {
+  const previousOrigin = process.env.APP_ORIGIN;
+  process.env.APP_ORIGIN = "http://localhost:3000";
+
+  try {
+    const requestInit = {
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("x".repeat(40_001)));
+          controller.close();
+        },
+      }),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" };
+    const request = new Request(
+      "http://localhost:3000/api/shop/chat",
+      requestInit,
+    );
+    assert.equal(request.headers.get("content-length"), null);
+
+    const response = await postShopChat(request);
+    assert.equal(response.status, 413);
+    assert.equal((await response.json()).error.code, "REQUEST_TOO_LARGE");
+  } finally {
+    if (previousOrigin === undefined) {
+      delete process.env.APP_ORIGIN;
+    } else {
+      process.env.APP_ORIGIN = previousOrigin;
+    }
+  }
+});
+
 it("keeps STAFF purchase creation in DRAFT and blocks review and receipt", async () => {
   assert.ok(draftPurchaseId);
   assert.ok(pendingPurchaseId);
   const draft = await prisma.purchases.findUniqueOrThrow({
     where: { id: draftPurchaseId },
-    select: { status: true },
+    select: { status: true, created_by: true },
   });
   assert.equal(draft.status, "DRAFT");
+  assert.equal(draft.created_by, staffId);
 
   const staffPurchase = (await listPurchases("STAFF")).find(
     (purchase) => purchase.id === draftPurchaseId.toString(),
@@ -488,8 +701,19 @@ it("keeps STAFF purchase creation in DRAFT and blocks review and receipt", async
       error instanceof PurchaseServiceError && error.code === "FORBIDDEN",
   );
   await assert.rejects(
-    receivePurchase(draftPurchaseId, "STAFF"),
+    receivePurchase(draftPurchaseId, "STAFF", staffId),
     (error: unknown) =>
       error instanceof PurchaseServiceError && error.code === "FORBIDDEN",
   );
+
+  await receivePurchase(draftPurchaseId, "OWNER", ownerId);
+  const receivedMovements = await prisma.stock_movements.findMany({
+    where: {
+      reference_type: "PURCHASE",
+      reference_id: draftPurchaseId,
+    },
+    select: { created_by: true },
+  });
+  assert.equal(receivedMovements.length, 1);
+  assert.equal(receivedMovements[0]?.created_by, ownerId);
 });

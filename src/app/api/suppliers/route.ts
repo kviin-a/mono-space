@@ -5,6 +5,7 @@ import {
   type CreateSupplierInput,
 } from "@/services/supplier.service";
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { parseIsActiveFilter } from "@/lib/active-filter";
 
 type ParseResult<T> = { value: T } | { error: string };
 
@@ -121,12 +122,17 @@ function errorResponse(status: number, code: string, message: string) {
   );
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireAuthenticatedUser();
   if ("response" in auth) return auth.response;
 
+  const activeFilter = parseIsActiveFilter(request);
+  if ("error" in activeFilter) {
+    return errorResponse(400, "VALIDATION_ERROR", activeFilter.error);
+  }
+
   try {
-    const data = await listSuppliers(auth.user.role);
+    const data = await listSuppliers(auth.user.role, activeFilter.value);
 
     return Response.json({
       success: true,

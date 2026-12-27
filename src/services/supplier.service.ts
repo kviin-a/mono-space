@@ -42,8 +42,12 @@ function serializeSupplier(
   };
 }
 
-export async function listSuppliers(role: SupplierViewerRole) {
+export async function listSuppliers(
+  role: SupplierViewerRole,
+  isActive?: boolean,
+) {
   const suppliers = await prisma.suppliers.findMany({
+    where: isActive === undefined ? {} : { is_active: isActive },
     orderBy: [{ is_active: "desc" }, { name: "asc" }],
     select: supplierSelect,
   });

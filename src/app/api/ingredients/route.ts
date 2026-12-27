@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { requireAuthenticatedUser } from "@/lib/auth";
+import { parseIsActiveFilter } from "@/lib/active-filter";
 import {
   createIngredient,
   IngredientServiceError,
@@ -164,12 +165,17 @@ function errorResponse(status: number, code: string, message: string) {
   );
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireAuthenticatedUser();
   if ("response" in auth) return auth.response;
 
+  const activeFilter = parseIsActiveFilter(request);
+  if ("error" in activeFilter) {
+    return errorResponse(400, "VALIDATION_ERROR", activeFilter.error);
+  }
+
   try {
-    const data = await listIngredients(auth.user.role);
+    const data = await listIngredients(auth.user.role, activeFilter.value);
 
     return Response.json({
       success: true,
@@ -218,7 +224,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = await createIngredient(parsed.value, auth.user.role);
+    const data = await createIngredient(
+      parsed.value,
+      auth.user.role,
+      auth.user.id,
+    );
 
     return Response.json(
       {

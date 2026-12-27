@@ -227,7 +227,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = await createPurchase(parsed.value, auth.user.role);
+    const data = await createPurchase(
+      parsed.value,
+      auth.user.role,
+      auth.user.id,
+    );
 
     return Response.json(
       {

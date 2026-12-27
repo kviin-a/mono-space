@@ -111,6 +111,7 @@ export async function listTransactions(role: TransactionViewerRole) {
 export async function createTransaction(
   input: CreateTransactionInput,
   role: TransactionViewerRole,
+  userId: bigint,
 ) {
   return prisma.$transaction(async (database) => {
     const menuItemIds = [...new Set(input.items.map((item) => item.menuItemId))];
@@ -205,6 +206,7 @@ export async function createTransaction(
         status: "COMPLETED",
         total_amount: totalAmount,
         notes: input.notes,
+        created_by: userId,
       },
       select: { id: true },
     });
@@ -268,6 +270,7 @@ export async function createTransaction(
         reference_type: "TRANSACTION",
         reference_id: transaction.id,
         notes: "Pengurangan stok dari transaksi penjualan",
+        created_by: userId,
       })),
     });
 

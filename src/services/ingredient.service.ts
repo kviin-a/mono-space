@@ -119,8 +119,12 @@ function serializeIngredient(
   };
 }
 
-export async function listIngredients(role: IngredientViewerRole) {
+export async function listIngredients(
+  role: IngredientViewerRole,
+  isActive?: boolean,
+) {
   const ingredients = await prisma.ingredients.findMany({
+    where: isActive === undefined ? {} : { is_active: isActive },
     orderBy: { name: "asc" },
     select: ingredientSelect,
   });
@@ -131,6 +135,7 @@ export async function listIngredients(role: IngredientViewerRole) {
 export async function createIngredient(
   input: CreateIngredientInput,
   role: IngredientViewerRole,
+  userId: bigint,
 ) {
   if (role !== "OWNER") {
     throw new IngredientServiceError(
@@ -197,6 +202,7 @@ export async function createIngredient(
           reference_type: "INITIAL_STOCK",
           reference_id: ingredient.id,
           notes: "Stok awal saat bahan dibuat",
+          created_by: userId,
         },
       });
     }

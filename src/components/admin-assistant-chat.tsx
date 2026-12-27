@@ -64,6 +64,29 @@ type AdminAssistantChatProps = {
 
 const noMessages: ChatMessage[] = [];
 
+function createClientId() {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+
+  const bytes = new Uint8Array(16);
+  if (typeof cryptoApi?.getRandomValues === "function") {
+    cryptoApi.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 const suggestedQuestions = [
   "Which ingredients are below minimum stock?",
   "How much milk did we use this week?",
@@ -227,12 +250,12 @@ export function AdminAssistantChat({
     const current = conversations.find(
       (conversation) => conversation.id === activeConversationId,
     );
-    const id = current?.id ?? crypto.randomUUID();
+    const id = current?.id ?? createClientId();
     const title =
       current?.title ??
       (content.length > 42 ? `${content.slice(0, 39)}...` : content);
     const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: createClientId(),
       role: "user",
       content,
     };
@@ -336,7 +359,7 @@ export function AdminAssistantChat({
       saveConversation(id, title, [
         ...nextMessages,
         {
-          id: crypto.randomUUID(),
+          id: createClientId(),
           role: "assistant",
           content: finalReply,
         },
@@ -350,7 +373,7 @@ export function AdminAssistantChat({
             ? [
                 ...nextMessages,
                 {
-                  id: crypto.randomUUID(),
+                  id: createClientId(),
                   role: "assistant",
                   content: assistantReply.trim(),
                 },
@@ -433,7 +456,7 @@ export function AdminAssistantChat({
       saveConversation(id, title, [
         ...nextMessages,
         {
-          id: crypto.randomUUID(),
+          id: createClientId(),
           role: "assistant",
           content: resultText,
           recommendations,

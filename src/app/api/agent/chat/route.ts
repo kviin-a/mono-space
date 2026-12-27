@@ -15,6 +15,7 @@ import {
   getSafeGeminiErrorMessage,
 } from "@/lib/gemini-error";
 import { getDashboardOverview } from "@/services/dashboard.service";
+import { readBoundedJson } from "@/lib/request-json";
 import { parseChatMessages } from "./validation";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -32,17 +33,14 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
-  const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > 40_000) {
+  const bodyResult = await readBoundedJson(request, 40_000);
+  if (bodyResult.type === "too_large") {
     return errorResponse(413, "REQUEST_TOO_LARGE", "Pesan terlalu besar");
   }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  if (bodyResult.type === "invalid_json") {
     return errorResponse(400, "INVALID_JSON", "Body harus berupa JSON valid");
   }
+  const body = bodyResult.value;
 
   if (
     !isRecord(body) ||

@@ -16,6 +16,7 @@ import {
   getClientIp,
   rateLimitResponse,
 } from "@/lib/api-rate-limit";
+import { readBoundedJson } from "@/lib/request-json";
 
 type Locale = "en" | "id";
 
@@ -82,17 +83,14 @@ export async function POST(request: Request) {
     return originError;
   }
 
-  const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > 40_000) {
+  const bodyResult = await readBoundedJson(request, 40_000);
+  if (bodyResult.type === "too_large") {
     return errorResponse(413, "REQUEST_TOO_LARGE", "Pesan terlalu besar");
   }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  if (bodyResult.type === "invalid_json") {
     return errorResponse(400, "INVALID_JSON", "Body harus berupa JSON valid");
   }
+  const body = bodyResult.value;
 
   const locale: Locale =
     isRecord(body) && body.locale === "id" ? "id" : "en";

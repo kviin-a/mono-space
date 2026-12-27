@@ -30,9 +30,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         <Suspense
           fallback={
-            <AdminLanguageProvider initialLocale="en">
-              {children}
-            </AdminLanguageProvider>
+            <main aria-busy="true" className="space-y-md px-md py-lg sm:px-xl">
+              <div className="h-8 w-40 animate-pulse rounded-control bg-beige" />
+              <div className="h-40 animate-pulse rounded-panel bg-white" />
+            </main>
           }
         >
           <LocalizedApplication>{children}</LocalizedApplication>

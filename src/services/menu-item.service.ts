@@ -78,8 +78,9 @@ function serializeMenuItem(menuItem: MenuItemRecord) {
   };
 }
 
-export async function listMenuItems() {
+export async function listMenuItems(isActive?: boolean) {
   const menuItems = await prisma.menu_items.findMany({
+    where: isActive === undefined ? {} : { is_active: isActive },
     orderBy: [{ is_active: "desc" }, { name: "asc" }],
     select: menuItemSelect,
   });
