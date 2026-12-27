@@ -663,61 +663,89 @@ it("does not accept client transaction prices and uses server menu price", async
     where: { ingredient_id: ingredientId },
   });
   const concurrentKey = `http-concurrent-${Date.now()}`;
-  const [concurrentA, concurrentB] = await Promise.all([
-    fetch(`${baseUrl}/api/transactions`, {
-      method: "POST",
-      headers: {
-        ...headers(ownerCookie),
-        "Content-Type": "application/json",
-        "Idempotency-Key": concurrentKey,
-      },
-      body: JSON.stringify({
-        paymentMethod: "CASH",
-        items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+  let concurrentJsonA: { data: { id: string } } | null = null;
+  let concurrentJsonB: { data: { id: string } } | null = null;
+  try {
+    const [concurrentA, concurrentB] = await Promise.all([
+      fetch(`${baseUrl}/api/transactions`, {
+        method: "POST",
+        headers: {
+          ...headers(ownerCookie),
+          "Content-Type": "application/json",
+          "Idempotency-Key": concurrentKey,
+        },
+        body: JSON.stringify({
+          paymentMethod: "CASH",
+          items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+        }),
       }),
-    }),
-    fetch(`${baseUrl}/api/transactions`, {
-      method: "POST",
-      headers: {
-        ...headers(ownerCookie),
-        "Content-Type": "application/json",
-        "Idempotency-Key": concurrentKey,
-      },
-      body: JSON.stringify({
-        paymentMethod: "CASH",
-        items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+      fetch(`${baseUrl}/api/transactions`, {
+        method: "POST",
+        headers: {
+          ...headers(ownerCookie),
+          "Content-Type": "application/json",
+          "Idempotency-Key": concurrentKey,
+        },
+        body: JSON.stringify({
+          paymentMethod: "CASH",
+          items: [{ menuItemId: menuItem.id.toString(), quantity: 1 }],
+        }),
       }),
-    }),
-  ]);
-  assert.equal(concurrentA.status, 201);
-  assert.equal(concurrentB.status, 201);
-  const concurrentJsonA = await concurrentA.json();
-  const concurrentJsonB = await concurrentB.json();
-  assert.equal(concurrentJsonA.data.id, concurrentJsonB.data.id);
-  const inventoryAfterConcurrent = await prisma.inventory.findUniqueOrThrow({
-    where: { ingredient_id: ingredientId },
-  });
-  assert.equal(
-    inventoryBeforeConcurrent.quantity
-      .minus(inventoryAfterConcurrent.quantity)
-      .toString(),
-    "1",
-  );
+    ]);
+    assert.equal(concurrentA.status, 201);
+    assert.equal(concurrentB.status, 201);
+    concurrentJsonA = await concurrentA.json();
+    concurrentJsonB = await concurrentB.json();
+    assert.equal(concurrentJsonA!.data.id, concurrentJsonB!.data.id);
 
-  await prisma.stock_movements.deleteMany({
-    where: {
-      reference_type: "TRANSACTION",
-      reference_id: BigInt(created.data.id),
-    },
+    const concurrentTransactionCount = await prisma.transactions.count({
+      where: {
+        created_by: (
+          await prisma.users.findUniqueOrThrow({
+            where: { email: ownerEmail },
+            select: { id: true },
+          })
+        ).id,
+        idempotency_key: concurrentKey,
+      },
+    });
+    assert.equal(concurrentTransactionCount, 1);
+
+    const concurrentMovementCount = await prisma.stock_movements.count({
+      where: {
+        reference_type: "TRANSACTION",
+        reference_id: BigInt(concurrentJsonA!.data.id),
+      },
+    });
+    assert.equal(concurrentMovementCount, 1);
+
+    const inventoryAfterConcurrent = await prisma.inventory.findUniqueOrThrow({
+      where: { ingredient_id: ingredientId },
+    });
+    assert.equal(
+      inventoryBeforeConcurrent.quantity
+        .minus(inventoryAfterConcurrent.quantity)
+        .toString(),
+      "1",
+    );
+  } finally {
+    if (concurrentJsonA?.data?.id) {
+      await prisma.stock_movements.deleteMany({
+        where: {
+          reference_type: "TRANSACTION",
+        reference_id: BigInt(concurrentJsonA!.data.id),
+        },
+      });
+      await prisma.transactions.deleteMany({
+        where: { id: BigInt(concurrentJsonA!.data.id) },
+      });
+    }
+  }
+  await prisma.transaction_items.deleteMany({
+    where: { menu_item_id: menuItem.id },
   });
-  await prisma.transactions.deleteMany({ where: { id: BigInt(created.data.id) } });
-  await prisma.stock_movements.deleteMany({
-    where: {
-      reference_type: "TRANSACTION",
-      reference_id: BigInt(concurrentJsonA.data.id),
-    },
+  await prisma.menu_item_ingredients.deleteMany({
+    where: { menu_item_id: menuItem.id },
   });
-  await prisma.transactions.deleteMany({ where: { id: BigInt(concurrentJsonA.data.id) } });
-  await prisma.menu_item_ingredients.deleteMany({ where: { menu_item_id: menuItem.id } });
   await prisma.menu_items.delete({ where: { id: menuItem.id } });
 });
