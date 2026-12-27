@@ -1,23 +1,34 @@
-
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMonoSpaceAgentTools } from "./mono-space.agent";
 
-describe("Mono Space Agent RBAC", () => {
-  it("OWNER mendapatkan tools rekomendasi", () => {
+describe("Mono Space Agent RBAC dan pembatasan mode", () => {
+  it("OWNER pada chat biasa hanya mendapat preview, bukan tool pembuatan rekomendasi", () => {
     const result = createMonoSpaceAgentTools({
       userId: BigInt(1),
       role: "OWNER",
     });
 
     assert.ok("preview_recommendations" in result.tools);
+    assert.ok(!("create_recommendations" in result.tools));
+  });
+
+  it("OWNER pada workflow analisis stok khusus mendapat tool pembuatan rekomendasi", () => {
+    const result = createMonoSpaceAgentTools({
+      userId: BigInt(1),
+      role: "OWNER",
+      allowRecommendationCreation: true,
+    });
+
+    assert.ok("preview_recommendations" in result.tools);
     assert.ok("create_recommendations" in result.tools);
   });
 
-  it("STAFF tidak mendapatkan tools rekomendasi", () => {
+  it("STAFF tidak mendapat tools rekomendasi meskipun opsi pembuatan diaktifkan", () => {
     const result = createMonoSpaceAgentTools({
       userId: BigInt(2),
       role: "STAFF",
+      allowRecommendationCreation: true,
     });
 
     assert.ok(!("preview_recommendations" in result.tools));
