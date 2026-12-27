@@ -89,3 +89,6 @@ runNode([
   "tests/integration/dashboard.test.ts",
   "tests/integration/backend-hardening.test.ts",
 ]);
+
+console.log("Running HTTP RBAC integration tests...");
+runNode(["--import", "tsx", resolve("scripts/run-http-rbac-tests.ts")]);

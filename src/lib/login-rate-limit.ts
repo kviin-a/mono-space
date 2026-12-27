@@ -82,7 +82,7 @@ export async function recordFailedLogin(email: string) {
     )
     ON DUPLICATE KEY UPDATE
 
-      failed_attempts = CASE
+      failed_attempts = (@next_failed_attempts := CASE
         WHEN locked_until IS NOT NULL
           AND locked_until <= NOW()
           THEN 1
@@ -96,7 +96,7 @@ export async function recordFailedLogin(email: string) {
           THEN 1
 
         ELSE failed_attempts + 1
-      END,
+      END),
 
       window_started_at = CASE
         WHEN locked_until IS NOT NULL
@@ -118,15 +118,7 @@ export async function recordFailedLogin(email: string) {
         WHEN locked_until > NOW()
           THEN locked_until
 
-        WHEN (locked_until IS NOT NULL AND locked_until <= NOW())
-          THEN NULL
-
-        WHEN window_started_at <= DATE_SUB(
-          NOW(), INTERVAL ${WINDOW_MINUTES} MINUTE
-        )
-          THEN NULL
-
-        WHEN failed_attempts + 1 >= ${MAX_FAILED_ATTEMPTS}
+        WHEN @next_failed_attempts >= ${MAX_FAILED_ATTEMPTS}
           THEN DATE_ADD(
             NOW(), INTERVAL ${LOCK_MINUTES} MINUTE
           )
