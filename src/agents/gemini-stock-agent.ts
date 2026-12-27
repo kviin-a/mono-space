@@ -13,6 +13,7 @@ export async function analyzeStockWithGemini(
   const { tools, state } = createMonoSpaceAgentTools({
     userId,
     role: "OWNER",
+    canCreateRecommendations: true,
   });
 
   const languageInstruction =
