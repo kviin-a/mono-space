@@ -6,8 +6,9 @@ export type ChatMessage = {
 type ParseResult<T> = { value: T } | { error: string };
 
 const maxMessages = 12;
-const maxMessageLength = 2000;
-const maxConversationLength = 8000;
+const maxUserMessageLength = 2000;
+const maxAssistantMessageLength = 12000;
+const maxConversationLength = 24000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -42,11 +43,31 @@ export function parseChatMessages(value: unknown): ParseResult<ChatMessage[]> {
     }
 
     const content = rawMessage.content.trim();
-    if (content.length === 0 || content.length > maxMessageLength) {
+
+    const maxLength =
+      rawMessage.role === "user"
+        ? maxUserMessageLength
+        : maxAssistantMessageLength;
+
+    if (content.length === 0 || content.length > maxLength) {
       return {
-        error: `content pesan harus berisi 1 sampai ${maxMessageLength} karakter`,
+        error:
+          rawMessage.role === "user"
+            ? `Pesan user harus berisi 1 sampai ${maxUserMessageLength} karakter`
+            : `Pesan assistant harus berisi 1 sampai ${maxAssistantMessageLength} karakter`,
       };
     }
+
+    conversationLength += content.length;
+
+    if (conversationLength > maxConversationLength) {
+      return { error: "Total percakapan terlalu panjang" };
+    }
+
+    messages.push({
+      role: rawMessage.role,
+      content,
+    });
 
     conversationLength += content.length;
     if (conversationLength > maxConversationLength) {
