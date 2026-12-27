@@ -24,9 +24,11 @@ export type MonoSpaceAgentState = {
 export function createMonoSpaceAgentTools({
   userId,
   role,
+  canCreateRecommendations = false,
 }: {
   userId: bigint;
   role: Role;
+  canCreateRecommendations?: boolean;
 }) {
   const state: MonoSpaceAgentState = {
     preview: undefined,
@@ -78,7 +80,7 @@ export function createMonoSpaceAgentTools({
       execute: async () =>
         (await getDashboardOverview(role)).usageByIngredient.slice(0, 30),
     }),
-    ...(role === "OWNER"
+    ...(role === "OWNER" && canCreateRecommendations
       ? {
           create_recommendations: tool({
             description:
