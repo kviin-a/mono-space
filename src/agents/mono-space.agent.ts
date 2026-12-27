@@ -1,4 +1,3 @@
-
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import {
@@ -26,12 +25,12 @@ export type MonoSpaceAgentState = {
 };
 
 /**
- * Tools AI Agent dengan pembatasan akses berdasarkan role.
+ * Tools AI Agent dengan pembatasan akses berdasarkan role dan mode.
  *
  * OWNER:
  * - Membaca kondisi stok.
  * - Melihat preview rekomendasi beserta harga dan supplier.
- * - Membuat rekomendasi pembelian.
+ * - Membuat rekomendasi hanya pada mode analisis stok khusus.
  *
  * STAFF:
  * - Membaca kondisi stok.
@@ -42,9 +41,15 @@ export type MonoSpaceAgentState = {
 export function createMonoSpaceAgentTools({
   userId,
   role,
+  allowRecommendationCreation = false,
 }: {
   userId: bigint;
   role: Role;
+  /**
+   * Aktifkan hanya untuk workflow analisis stok khusus milik OWNER.
+   * Chat AI biasa harus tetap read-only.
+   */
+  allowRecommendationCreation?: boolean;
 }) {
   const state: MonoSpaceAgentState = {
     preview: undefined,
@@ -52,7 +57,6 @@ export function createMonoSpaceAgentTools({
     snapshotRead: false,
     plans: [],
   };
-
 
   const tools: ToolSet = {
     update_plan: tool({
@@ -104,44 +108,46 @@ export function createMonoSpaceAgentTools({
       },
     });
 
-    tools.create_recommendations = tool({
-      description:
-        "OWNER saja: buat rekomendasi pembelian berstatus menunggu persetujuan. Wajib menjalankan preview terlebih dahulu dan hanya jika preview memiliki rekomendasi. Tidak menyetujui, memesan, atau menerima pembelian.",
-      inputSchema: z.object({}),
-      execute: async () => {
-        if (!state.preview) {
-          throw new Error(
-            "Pratinjau rekomendasi wajib dibuat sebelum membuat rekomendasi pembelian.",
+    if (allowRecommendationCreation) {
+      tools.create_recommendations = tool({
+        description:
+          "OWNER saja pada workflow analisis stok khusus: buat rekomendasi pembelian berstatus menunggu persetujuan. Wajib menjalankan preview terlebih dahulu. Tidak menyetujui, memesan, atau menerima pembelian.",
+        inputSchema: z.object({}),
+        execute: async () => {
+          if (!state.preview) {
+            throw new Error(
+              "Pratinjau rekomendasi wajib dibuat sebelum membuat rekomendasi pembelian.",
+            );
+          }
+
+          if (state.preview.recommendations.length === 0) {
+            throw new Error(
+              "Tidak ada rekomendasi yang dapat dibuat dari pratinjau saat ini.",
+            );
+          }
+
+          if (state.created) {
+            throw new Error(
+              "Rekomendasi sudah dibuat dalam sesi AI ini. Periksa daftar pembelian sebelum mencoba kembali.",
+            );
+          }
+
+          state.created = await analyzeStockAndCreateRecommendations(
+            userId,
+            state.preview,
           );
-        }
 
-        if (state.preview.recommendations.length === 0) {
-          throw new Error(
-            "Tidak ada rekomendasi yang dapat dibuat dari pratinjau saat ini.",
-          );
-        }
-
-        if (state.created) {
-          throw new Error(
-            "Rekomendasi sudah dibuat dalam sesi AI ini. Periksa daftar pembelian sebelum mencoba kembali.",
-          );
-        }
-
-        state.created = await analyzeStockAndCreateRecommendations(
-          userId,
-          state.preview,
-        );
-
-        return state.created;
-      },
-    });
+          return state.created;
+        },
+      });
+    }
   }
 
   return {
     tools,
     state,
-  };}
-
+  };
+}
 
 export const MONO_SPACE_AGENT_INSTRUCTIONS = [
   "Kamu adalah Mono Space AI Agent, agen operasional internal untuk kafe.",
@@ -151,7 +157,7 @@ export const MONO_SPACE_AGENT_INSTRUCTIONS = [
   "Bedakan fakta, analisis, dan rekomendasi. Jika data tidak tersedia, katakan dengan jelas.",
   "STAFF hanya boleh membaca kondisi stok operasional, ringkasan penjualan, dan pemakaian bahan melalui tools yang tersedia.",
   "Preview rekomendasi pembelian yang memuat harga, subtotal, dan supplier hanya tersedia untuk OWNER.",
-  "Pembuatan rekomendasi pembelian hanya tersedia untuk OWNER.",
+  "Pembuatan rekomendasi pembelian hanya tersedia pada workflow analisis stok khusus milik OWNER, bukan chat AI biasa.",
   "Sebelum membuat rekomendasi, OWNER wajib memanggil preview_recommendations.",
   "Hanya buat rekomendasi jika preview memiliki rekomendasi dan OWNER secara eksplisit meminta pembuatan.",
   "Rekomendasi yang dibuat berstatus menunggu persetujuan.",
@@ -159,4 +165,3 @@ export const MONO_SPACE_AGENT_INSTRUCTIONS = [
   "Jangan menyetujui atau menolak rekomendasi maupun menerima pembelian melalui tools chat.",
   "Berikan jawaban ringkas, praktis, dan sebutkan batasan data.",
 ].join("\n");
-  
