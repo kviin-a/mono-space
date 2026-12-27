@@ -85,7 +85,7 @@ export async function POST(request: Request) {
     return Response.json({
       success: true,
       data,
-      message: data.message,
+      message: data.message ?? data.aiSummary,
     });
   } catch (error) {
     const failure = getGeminiErrorResponse(error);
