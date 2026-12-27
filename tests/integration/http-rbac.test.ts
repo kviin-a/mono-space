@@ -589,6 +589,62 @@ it("does not expose supplier or financial fields to STAFF", async () => {
   assert.doesNotMatch(purchaseText, /subtotal|unitPrice|purchasePrice|Sensitive Contact/);
 });
 
+it("rejects OWNER HTTP receipt after its ingredient becomes inactive", async () => {
+  const inventoryBefore = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  const createResponse = await fetch(`${baseUrl}/api/purchases`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      supplierId: supplierId.toString(),
+      invoiceNumber: `HTTP-RBAC-INACTIVE-${Date.now()}`,
+      items: [{
+        ingredientId: ingredientId.toString(),
+        quantity: 1,
+        unitPrice: 100,
+      }],
+    }),
+  });
+  assert.equal(createResponse.status, 201);
+  const created = await createResponse.json();
+
+  await prisma.ingredients.update({
+    where: { id: ingredientId },
+    data: { is_active: false },
+  });
+
+  const receiveResponse = await fetch(
+    `${baseUrl}/api/purchases/${created.data.id}/receive`,
+    {
+      method: "POST",
+      headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+      body: "{}",
+    },
+  );
+  assert.equal(receiveResponse.status, 409);
+
+  const purchase = await prisma.purchases.findUniqueOrThrow({
+    where: { id: BigInt(created.data.id) },
+  });
+  assert.equal(purchase.status, "DRAFT");
+  const inventoryAfter = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  assert.equal(inventoryAfter.quantity.toString(), inventoryBefore.quantity.toString());
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: { reference_type: "PURCHASE", reference_id: BigInt(created.data.id) },
+    }),
+    0,
+  );
+
+  await prisma.ingredients.update({
+    where: { id: ingredientId },
+    data: { is_active: true },
+  });
+});
+
 it("does not accept client transaction prices and uses server menu price", async () => {
   const menuItem = await prisma.menu_items.create({
     data: {

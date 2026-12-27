@@ -259,10 +259,33 @@ export async function receivePurchase(
   }
 
   return prisma.$transaction(async (database) => {
+    const lockedPurchases = await database.$queryRaw<
+      { id: bigint; status: string }[]
+    >`
+      SELECT id, status
+      FROM purchases
+      WHERE id = ${purchaseId}
+      FOR UPDATE
+    `;
+    const lockedPurchase = lockedPurchases[0];
+
+    if (!lockedPurchase) {
+      throw new PurchaseServiceError(
+        "PURCHASE_NOT_FOUND",
+        "Pembelian tidak ditemukan",
+      );
+    }
+
+    if (lockedPurchase.status !== "DRAFT") {
+      throw new PurchaseServiceError(
+        "PURCHASE_NOT_DRAFT",
+        "Hanya pembelian berstatus DRAFT yang dapat diterima",
+      );
+    }
+
     const purchase = await database.purchases.findUnique({
       where: { id: purchaseId },
       select: {
-        status: true,
         purchase_items: {
           select: {
             ingredient_id: true,
@@ -279,11 +302,44 @@ export async function receivePurchase(
       );
     }
 
-    if (purchase.status !== "DRAFT") {
-      throw new PurchaseServiceError(
-        "PURCHASE_NOT_DRAFT",
-        "Hanya pembelian berstatus DRAFT yang dapat diterima",
+    const ingredientIds = [
+      ...new Set(purchase.purchase_items.map((item) => item.ingredient_id)),
+    ].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+
+    if (ingredientIds.length > 0) {
+      const ingredientRows = await database.$queryRaw<
+        { id: bigint; is_active: boolean | number }[]
+      >(Prisma.sql`
+        SELECT id, is_active
+        FROM ingredients
+        WHERE id IN (${Prisma.join(ingredientIds)})
+        FOR UPDATE
+      `);
+      const ingredientsById = new Map(
+        ingredientRows.map((ingredient) => [
+          ingredient.id.toString(),
+          ingredient,
+        ]),
       );
+
+      for (const ingredientId of ingredientIds) {
+        const ingredient = ingredientsById.get(ingredientId.toString());
+        if (!ingredient) {
+          throw new PurchaseServiceError(
+            "INGREDIENT_NOT_FOUND",
+            "Salah satu bahan pada pembelian tidak ditemukan",
+          );
+        }
+        if (
+          ingredient.is_active === false ||
+          ingredient.is_active === 0
+        ) {
+          throw new PurchaseServiceError(
+            "INGREDIENT_INACTIVE",
+            "Salah satu bahan pada pembelian tidak aktif",
+          );
+        }
+      }
     }
 
     const received = await database.purchases.updateMany({

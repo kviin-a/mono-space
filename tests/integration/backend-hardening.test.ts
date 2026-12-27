@@ -721,7 +721,330 @@ it("rejects oversized shop chat streams without Content-Length", async () => {
   }
 });
 
+it("rejects receipt when an ingredient is inactive and preserves purchase and stock", async () => {
+  const activeSupplier = await prisma.suppliers.create({
+    data: { name: `Inactive receipt supplier ${suffix}` },
+  });
+  const ingredient = await createIngredient(
+    {
+      sku: `HARD-INACTIVE-RECEIPT-${suffix}`,
+      name: "Inactive receipt ingredient",
+      unit: "pcs",
+      categoryId: categoryId,
+      supplierId: activeSupplier.id,
+      minimumStock: 0,
+      purchasePrice: 10,
+      initialQuantity: 4,
+    },
+    "OWNER",
+    ownerId,
+  );
+  const ingredientId = BigInt(ingredient.id);
+  const purchase = await createPurchase(
+    {
+      supplierId: activeSupplier.id,
+      invoiceNumber: `HARD-INACTIVE-RECEIPT-${suffix}`,
+      notes: null,
+      items: [{
+        ingredientId,
+        quantity: 2,
+        unitPrice: 10,
+      }],
+    },
+    "OWNER",
+    ownerId,
+  );
+
+  await deleteIngredient(ingredientId, "OWNER");
+
+  await assert.rejects(
+    receivePurchase(BigInt(purchase.id), "OWNER", ownerId),
+    (error: unknown) =>
+      error instanceof PurchaseServiceError &&
+      error.code === "INGREDIENT_INACTIVE",
+  );
+
+  const storedPurchase = await prisma.purchases.findUniqueOrThrow({
+    where: { id: BigInt(purchase.id) },
+  });
+  assert.equal(storedPurchase.status, "DRAFT");
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+  assert.equal(inventory.quantity.toFixed(3), "4.000");
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: {
+        reference_type: "PURCHASE",
+        reference_id: BigInt(purchase.id),
+      },
+    }),
+    0,
+  );
+
+  await prisma.purchase_items.deleteMany({
+    where: { purchase_id: BigInt(purchase.id) },
+  });
+  await prisma.purchases.delete({ where: { id: BigInt(purchase.id) } });
+  await prisma.stock_movements.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.stock_alerts.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.stock_predictions.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.menu_item_ingredients.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.inventory.delete({ where: { ingredient_id: ingredientId } });
+  await prisma.ingredients.delete({ where: { id: ingredientId } });
+  await prisma.suppliers.delete({ where: { id: activeSupplier.id } });
+});
+
+it("rejects a purchase if any of multiple ingredients is inactive", async () => {
+  const activeSupplier = await prisma.suppliers.create({
+    data: { name: `Multi receipt supplier ${suffix}` },
+  });
+  const activeIngredient = await createIngredient(
+    {
+      sku: `HARD-MULTI-A-${suffix}`,
+      name: "Multi receipt active",
+      unit: "pcs",
+      categoryId,
+      supplierId: activeSupplier.id,
+      minimumStock: 0,
+      purchasePrice: 10,
+      initialQuantity: 3,
+    },
+    "OWNER",
+    ownerId,
+  );
+  const inactiveIngredient = await createIngredient(
+    {
+      sku: `HARD-MULTI-I-${suffix}`,
+      name: "Multi receipt inactive",
+      unit: "pcs",
+      categoryId,
+      supplierId: activeSupplier.id,
+      minimumStock: 0,
+      purchasePrice: 10,
+      initialQuantity: 3,
+    },
+    "OWNER",
+    ownerId,
+  );
+  const purchase = await createPurchase(
+    {
+      supplierId: activeSupplier.id,
+      invoiceNumber: `HARD-MULTI-${suffix}`,
+      notes: null,
+      items: [
+        { ingredientId: BigInt(activeIngredient.id), quantity: 1, unitPrice: 10 },
+        { ingredientId: BigInt(inactiveIngredient.id), quantity: 1, unitPrice: 10 },
+      ],
+    },
+    "OWNER",
+    ownerId,
+  );
+  await deleteIngredient(BigInt(inactiveIngredient.id), "OWNER");
+
+  await assert.rejects(
+    receivePurchase(BigInt(purchase.id), "OWNER", ownerId),
+    (error: unknown) =>
+      error instanceof PurchaseServiceError &&
+      error.code === "INGREDIENT_INACTIVE",
+  );
+  const stored = await prisma.purchases.findUniqueOrThrow({
+    where: { id: BigInt(purchase.id) },
+  });
+  assert.equal(stored.status, "DRAFT");
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: { reference_type: "PURCHASE", reference_id: BigInt(purchase.id) },
+    }),
+    0,
+  );
+
+  await prisma.purchase_items.deleteMany({ where: { purchase_id: BigInt(purchase.id) } });
+  await prisma.purchases.delete({ where: { id: BigInt(purchase.id) } });
+  await prisma.inventory.deleteMany({
+    where: { ingredient_id: { in: [BigInt(activeIngredient.id), BigInt(inactiveIngredient.id)] } },
+  });
+  await prisma.stock_movements.deleteMany({
+    where: { ingredient_id: { in: [BigInt(activeIngredient.id), BigInt(inactiveIngredient.id)] } },
+  });
+  await prisma.stock_alerts.deleteMany({
+    where: { ingredient_id: { in: [BigInt(activeIngredient.id), BigInt(inactiveIngredient.id)] } },
+  });
+  await prisma.stock_predictions.deleteMany({
+    where: { ingredient_id: { in: [BigInt(activeIngredient.id), BigInt(inactiveIngredient.id)] } },
+  });
+  await prisma.menu_item_ingredients.deleteMany({
+    where: { ingredient_id: { in: [BigInt(activeIngredient.id), BigInt(inactiveIngredient.id)] } },
+  });
+  await prisma.ingredients.deleteMany({
+    where: { id: { in: [BigInt(activeIngredient.id), BigInt(inactiveIngredient.id)] } },
+  });
+  await prisma.suppliers.delete({ where: { id: activeSupplier.id } });
+});
+
+it("allows only one concurrent receipt to change purchase and stock", async () => {
+  const activeSupplier = await prisma.suppliers.create({
+    data: { name: `Concurrent receipt supplier ${suffix}` },
+  });
+  const ingredient = await createIngredient(
+    {
+      sku: `HARD-CONCURRENT-${suffix}`,
+      name: "Concurrent receipt ingredient",
+      unit: "pcs",
+      categoryId,
+      supplierId: activeSupplier.id,
+      minimumStock: 0,
+      purchasePrice: 10,
+      initialQuantity: 1,
+    },
+    "OWNER",
+    ownerId,
+  );
+  const purchase = await createPurchase(
+    {
+      supplierId: activeSupplier.id,
+      invoiceNumber: `HARD-CONCURRENT-${suffix}`,
+      notes: null,
+      items: [{ ingredientId: BigInt(ingredient.id), quantity: 2, unitPrice: 10 }],
+    },
+    "OWNER",
+    ownerId,
+  );
+
+  const results = await Promise.allSettled([
+    receivePurchase(BigInt(purchase.id), "OWNER", ownerId),
+    receivePurchase(BigInt(purchase.id), "OWNER", ownerId),
+  ]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(results.filter((result) => result.status === "rejected").length, 1);
+  const stored = await prisma.purchases.findUniqueOrThrow({
+    where: { id: BigInt(purchase.id) },
+  });
+  assert.equal(stored.status, "RECEIVED");
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: BigInt(ingredient.id) },
+  });
+  assert.equal(Number(inventory.quantity.toString()), 3);
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: { reference_type: "PURCHASE", reference_id: BigInt(purchase.id) },
+    }),
+    1,
+  );
+
+  await prisma.purchase_items.deleteMany({ where: { purchase_id: BigInt(purchase.id) } });
+  await prisma.stock_movements.deleteMany({ where: { reference_type: "PURCHASE", reference_id: BigInt(purchase.id) } });
+  await prisma.purchase_items.deleteMany({ where: { purchase_id: BigInt(purchase.id) } });
+  await prisma.purchases.delete({ where: { id: BigInt(purchase.id) } });
+  await prisma.inventory.delete({ where: { ingredient_id: BigInt(ingredient.id) } });
+  await prisma.stock_movements.deleteMany({ where: { ingredient_id: BigInt(ingredient.id) } });
+  await prisma.stock_alerts.deleteMany({ where: { ingredient_id: BigInt(ingredient.id) } });
+  await prisma.stock_predictions.deleteMany({ where: { ingredient_id: BigInt(ingredient.id) } });
+  await prisma.menu_item_ingredients.deleteMany({ where: { ingredient_id: BigInt(ingredient.id) } });
+  await prisma.ingredients.delete({ where: { id: BigInt(ingredient.id) } });
+  await prisma.suppliers.delete({ where: { id: activeSupplier.id } });
+});
+
+it("serializes concurrent deactivate and receipt consistently", async () => {
+  const activeSupplier = await prisma.suppliers.create({
+    data: { name: `Concurrent deactivate supplier ${suffix}` },
+  });
+  const ingredient = await createIngredient(
+    {
+      sku: `HARD-DEACTIVATE-${suffix}`,
+      name: "Concurrent deactivate ingredient",
+      unit: "pcs",
+      categoryId,
+      supplierId: activeSupplier.id,
+      minimumStock: 0,
+      purchasePrice: 10,
+      initialQuantity: 1,
+    },
+    "OWNER",
+    ownerId,
+  );
+  const ingredientId = BigInt(ingredient.id);
+  const purchase = await createPurchase(
+    {
+      supplierId: activeSupplier.id,
+      invoiceNumber: `HARD-DEACTIVATE-${suffix}`,
+      notes: null,
+      items: [{ ingredientId, quantity: 1, unitPrice: 10 }],
+    },
+    "OWNER",
+    ownerId,
+  );
+
+  const results = await Promise.allSettled([
+    receivePurchase(BigInt(purchase.id), "OWNER", ownerId),
+    deleteIngredient(ingredientId, "OWNER"),
+  ]);
+  const receiptResult = results[0];
+  const purchaseRow = await prisma.purchases.findUniqueOrThrow({
+    where: { id: BigInt(purchase.id) },
+  });
+  const ingredientRow = await prisma.ingredients.findUniqueOrThrow({
+    where: { id: ingredientId },
+  });
+  const movementCount = await prisma.stock_movements.count({
+    where: { reference_type: "PURCHASE", reference_id: BigInt(purchase.id) },
+  });
+
+  if (receiptResult.status === "fulfilled") {
+    assert.equal(purchaseRow.status, "RECEIVED");
+    assert.equal(movementCount, 1);
+  } else {
+    assert.equal(purchaseRow.status, "DRAFT");
+    assert.equal(ingredientRow.is_active, false);
+    assert.equal(movementCount, 0);
+  }
+
+  await prisma.purchase_items.deleteMany({ where: { purchase_id: BigInt(purchase.id) } });
+  await prisma.stock_movements.deleteMany({ where: { reference_type: "PURCHASE", reference_id: BigInt(purchase.id) } });
+  await prisma.purchase_items.deleteMany({ where: { purchase_id: BigInt(purchase.id) } });
+  await prisma.purchases.delete({ where: { id: BigInt(purchase.id) } });
+  await prisma.inventory.delete({ where: { ingredient_id: ingredientId } });
+  await prisma.stock_movements.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.stock_alerts.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.stock_predictions.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.menu_item_ingredients.deleteMany({ where: { ingredient_id: ingredientId } });
+  await prisma.ingredients.delete({ where: { id: ingredientId } });
+  await prisma.suppliers.delete({ where: { id: activeSupplier.id } });
+});
+
+it("rejects purchase item creation for a missing ingredient through the foreign key", async () => {
+  const activeSupplier = await prisma.suppliers.create({
+    data: { name: `Missing ingredient supplier ${suffix}` },
+  });
+  await assert.rejects(
+    prisma.purchases.create({
+      data: {
+        supplier_id: activeSupplier.id,
+        invoice_number: `HARD-MISSING-${suffix}`,
+        status: "DRAFT",
+        purchase_items: {
+          create: [{
+            ingredient_id: BigInt("18446744073709551500"),
+            quantity: "1.000",
+            unit_price: "10.00",
+            line_total: "10.00",
+          }],
+        },
+      },
+    }),
+  );
+  await prisma.suppliers.delete({ where: { id: activeSupplier.id } });
+});
+
 it("keeps STAFF purchase creation in DRAFT and blocks review and receipt", async () => {
+  await prisma.suppliers.update({
+    where: { id: supplierId },
+    data: { is_active: true },
+  });
+  await prisma.ingredients.update({
+    where: { id: ingredientId },
+    data: { is_active: true },
+  });
   assert.ok(draftPurchaseId);
   assert.ok(pendingPurchaseId);
   const draft = await prisma.purchases.findUniqueOrThrow({

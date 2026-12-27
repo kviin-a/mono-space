@@ -310,16 +310,16 @@ export async function deleteIngredient(
     );
   }
 
-  const updated = await prisma.ingredients.updateMany({
-    where: { id, is_active: true },
-    data: { is_active: false, updated_at: new Date() },
-  });
-
-  if (updated.count === 0) {
-    const ingredient = await prisma.ingredients.findUnique({
-      where: { id },
-      select: { id: true },
-    });
+  return prisma.$transaction(async (transaction) => {
+    const lockedIngredients = await transaction.$queryRaw<
+      { id: bigint; is_active: boolean | number }[]
+    >`
+      SELECT id, is_active
+      FROM ingredients
+      WHERE id = ${id}
+      FOR UPDATE
+    `;
+    const ingredient = lockedIngredients[0];
 
     if (!ingredient) {
       throw new IngredientServiceError(
@@ -327,7 +327,17 @@ export async function deleteIngredient(
         "Bahan tidak ditemukan",
       );
     }
-  }
 
-  return { id: id.toString(), isActive: false };
+    if (
+      ingredient.is_active !== false &&
+      ingredient.is_active !== 0
+    ) {
+      await transaction.ingredients.update({
+        where: { id },
+        data: { is_active: false, updated_at: new Date() },
+      });
+    }
+
+    return { id: id.toString(), isActive: false };
+  });
 }
