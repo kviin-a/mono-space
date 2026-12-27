@@ -491,6 +491,18 @@ it("allows STAFF to view recommendations but blocks mutations", async () => {
     }),
   });
   assert.equal(editResponse.status, 403);
+
+  const unchanged = await prisma.purchases.findUniqueOrThrow({
+    where: { id: recommendation.id },
+    include: { purchase_items: true },
+  });
+  assert.equal(unchanged.status, "PENDING_APPROVAL");
+  assert.equal(unchanged.reviewed_by, null);
+  assert.equal(unchanged.reviewed_at, null);
+  assert.equal(
+    unchanged.purchase_items[0].quantity.toString(),
+    recommendation.purchase_items[0].quantity.toString(),
+  );
 });
 
 it("locks at the fifth login failure and resets after the window", async () => {
@@ -571,6 +583,20 @@ it("blocks STAFF purchase receipt and AI recommendation edit/review", async () =
     });
     assert.equal(response.status, 403);
   }
+
+  const unchangedPurchase = await prisma.purchases.findUniqueOrThrow({
+    where: { id: staffPurchase.id },
+  });
+  assert.equal(unchangedPurchase.status, "DRAFT");
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: {
+        reference_type: "PURCHASE",
+        reference_id: staffPurchase.id,
+      },
+    }),
+    0,
+  );
 });
 
 it("does not expose supplier or financial fields to STAFF", async () => {
