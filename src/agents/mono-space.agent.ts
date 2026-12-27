@@ -18,11 +18,13 @@ type CreatedRecommendations = Awaited<
   ReturnType<typeof analyzeStockAndCreateRecommendations>
 >;
 
+
 export type MonoSpaceAgentState = {
   preview: Preview | undefined;
   created: CreatedRecommendations | null;
   snapshotRead: boolean;
   plans: { steps: string[]; reason?: string }[];
+  
 };
 
 /**
