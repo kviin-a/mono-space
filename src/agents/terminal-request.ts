@@ -11,27 +11,57 @@ type StockRecommendationPreview = Awaited<
 export type TerminalRequestKind =
   | "restock-preview"
   | "stock-snapshot"
+  | "sales-analysis"
+  | "stock-analysis"
+  | "purchase-recommendation"
   | "chat";
 
-export function classifyTerminalRequest(
-  prompt: string,
-): TerminalRequestKind {
-  const normalized = prompt.toLocaleLowerCase("id");
-  const asksForRecommendation =
-    /\b(preview|pratinjau|rekomendasi)\b/.test(normalized);
-  const mentionsRestock =
-    /\b(restock|stok|stock|pembelian|beli)\b/.test(normalized);
+  export function classifyTerminalRequest(
+    prompt: string,
+  ): TerminalRequestKind {
+    const normalized = prompt.toLocaleLowerCase("id");
 
-  if (asksForRecommendation && mentionsRestock) {
-    return "restock-preview";
+    // Analisis penjualan
+    if (
+      /\b(analisis|analisa|evaluasi|tren|trend)\b/.test(normalized) &&
+      /\b(penjualan|penjualan|sales|omzet|pendapatan)\b/.test(normalized)
+    ) {
+      return "sales-analysis";
+    }
+
+    // Rekomendasi pembelian
+    if (
+      /\b(rekomendasi|sarankan|usulkan)\b/.test(normalized) &&
+      /\b(pembelian|pembelian|restock|belanja|beli)\b/.test(normalized)
+    ) {
+      return "purchase-recommendation";
+    }
+
+    // Preview restock
+    if (
+      /\b(preview|pratinjau)\b/.test(normalized) &&
+      /\b(restock|stok|stock|pembelian|beli)\b/.test(normalized)
+    ) {
+      return "restock-preview";
+    }
+
+    // Analisis stok
+    if (
+      /\b(analisis|analisa|evaluasi|tren|trend)\b/.test(normalized) &&
+      /\b(stok|stock|inventori|inventory|persediaan|bahan)\b/.test(normalized)
+    ) {
+      return "stock-analysis";
+    }
+
+    // Snapshot stok sederhana
+    if (
+      /\b(stok|stock|inventori|inventory)\b/.test(normalized)
+    ) {
+      return "stock-snapshot";
+    }
+
+    return "chat";
   }
-
-  if (/\b(stok|stock|inventori|inventory)\b/.test(normalized)) {
-    return "stock-snapshot";
-  }
-
-  return "chat";
-}
 
 export function formatStockSnapshot(snapshot: StockSnapshot) {
   if (snapshot.lowStock.length === 0) {

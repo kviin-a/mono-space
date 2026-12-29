@@ -108,50 +108,52 @@ export function createMonoSpaceAgentTools({
       },
     });
 
-  if (allowRecommendationCreation) {
-    tools.create_recommendations = tool({
-      description:
-        "OWNER saja: buat rekomendasi pembelian berstatus menunggu persetujuan. Wajib menjalankan preview terlebih dahulu dan hanya jika preview memiliki rekomendasi. Tidak menyetujui, memesan, atau menerima pembelian.",
-      inputSchema: z.object({}),
-      execute: async () => {
-        if (!state.snapshotRead) {
-          throw new Error(
-            "Snapshot stok wajib dibaca sebelum membuat rekomendasi pembelian. Jalankan get_stock_snapshot terlebih dahulu.",
-          );
-        }
+    if (allowRecommendationCreation) {
+      tools.create_recommendations = tool({
+        description:
+          "OWNER saja: buat rekomendasi pembelian berstatus menunggu persetujuan. Wajib menjalankan snapshot stok dan preview terlebih dahulu. Tidak menyetujui, memesan, atau menerima pembelian.",
+        inputSchema: z.object({}),
+        execute: async () => {
+          if (!state.snapshotRead) {
+            throw new Error(
+              "Snapshot stok wajib dibaca terlebih dahulu.",
+            );
+          }
 
-        if (!state.preview) {
-          throw new Error(
-            "Pratinjau rekomendasi wajib dibuat sebelum membuat rekomendasi pembelian.",
-          );
-        }
+          if (!state.preview) {
+            throw new Error(
+              "Preview rekomendasi wajib dibuat terlebih dahulu.",
+            );
+          }
 
-        if (state.preview.recommendations.length === 0) {
-          throw new Error(
-            "Tidak ada rekomendasi yang dapat dibuat dari pratinjau saat ini.",
-          );
-        }
+          if (state.preview.recommendations.length === 0) {
+            throw new Error(
+              "Tidak ada rekomendasi yang dapat dibuat.",
+            );
+          }
 
-        if (state.created) {
-          throw new Error(
-            "Rekomendasi sudah dibuat dalam sesi AI ini. Periksa daftar pembelian sebelum mencoba kembali.",
-          );
-        }
+          if (state.created) {
+            throw new Error(
+              "Rekomendasi sudah dibuat dalam sesi AI ini.",
+            );
+          }
 
-        try {
-          state.created = await analyzeStockAndCreateRecommendations(
-            userId,
-            state.preview,
-          );
-        } catch (error) {
-          state.creationError = error;
-          throw error;
-        }
+          try {
+            state.created =
+              await analyzeStockAndCreateRecommendations(
+                userId,
+                state.preview,
+              );
+          } catch (error) {
+            state.creationError = error;
+            throw error;
+          }
 
-        return state.created;
-      },
-    });
-  }}
+          return state.created;
+        },
+      });
+    }
+  }
 
   return {
     tools,
