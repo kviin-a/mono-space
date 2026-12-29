@@ -16,6 +16,7 @@ export type TerminalRequestKind =
   | "purchase-recommendation"
   | "chat";
 
+
   export function classifyTerminalRequest(
     prompt: string,
   ): TerminalRequestKind {
@@ -24,20 +25,12 @@ export type TerminalRequestKind =
     // Analisis penjualan
     if (
       /\b(analisis|analisa|evaluasi|tren|trend)\b/.test(normalized) &&
-      /\b(penjualan|penjualan|sales|omzet|pendapatan)\b/.test(normalized)
+      /\b(penjualan|sales|omzet|pendapatan)\b/.test(normalized)
     ) {
       return "sales-analysis";
     }
 
-    // Rekomendasi pembelian
-    if (
-      /\b(rekomendasi|sarankan|usulkan)\b/.test(normalized) &&
-      /\b(pembelian|pembelian|restock|belanja|beli)\b/.test(normalized)
-    ) {
-      return "purchase-recommendation";
-    }
-
-    // Preview restock
+    // Preview restock harus diperiksa sebelum rekomendasi pembelian
     if (
       /\b(preview|pratinjau)\b/.test(normalized) &&
       /\b(restock|stok|stock|pembelian|beli)\b/.test(normalized)
@@ -53,6 +46,14 @@ export type TerminalRequestKind =
       return "stock-analysis";
     }
 
+    // Rekomendasi pembelian
+    if (
+      /\b(rekomendasi|sarankan|usulkan)\b/.test(normalized) &&
+      /\b(pembelian|restock|belanja|beli)\b/.test(normalized)
+    ) {
+      return "purchase-recommendation";
+    }
+
     // Snapshot stok sederhana
     if (
       /\b(stok|stock|inventori|inventory)\b/.test(normalized)
@@ -62,6 +63,7 @@ export type TerminalRequestKind =
 
     return "chat";
   }
+
 
 export function formatStockSnapshot(snapshot: StockSnapshot) {
   if (snapshot.lowStock.length === 0) {

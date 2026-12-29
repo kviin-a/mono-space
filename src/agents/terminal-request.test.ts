@@ -90,3 +90,25 @@ describe("formatStockSnapshot", () => {
     assert.match(formatted, /PENDING_APPROVAL/);
   });
 });
+it("prioritizes restock preview over purchase recommendation", () => {
+  assert.equal(
+    classifyTerminalRequest("Buat preview rekomendasi restock"),
+    "restock-preview",
+  );
+
+  assert.equal(
+    classifyTerminalRequest(
+      "Tolong buat pratinjau rekomendasi pembelian bahan",
+    ),
+    "restock-preview",
+  );
+});
+
+it("keeps purchase recommendation intent separate", () => {
+  assert.equal(
+    classifyTerminalRequest(
+      "Buat rekomendasi pembelian bahan",
+    ),
+    "purchase-recommendation",
+  );
+});
