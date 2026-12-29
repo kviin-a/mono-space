@@ -1,3 +1,4 @@
+
 export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
@@ -68,13 +69,6 @@ export function parseChatMessages(value: unknown): ParseResult<ChatMessage[]> {
       role: rawMessage.role,
       content,
     });
-
-    conversationLength += content.length;
-    if (conversationLength > maxConversationLength) {
-      return { error: "Total percakapan terlalu panjang" };
-    }
-
-    messages.push({ role: rawMessage.role, content });
   }
 
   if (messages[messages.length - 1]?.role !== "user") {
