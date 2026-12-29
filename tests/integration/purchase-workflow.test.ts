@@ -274,3 +274,59 @@ it("creates pending recommendations only when the confirmed preview is still cur
     ),
   );
 });
+
+it("mengizinkan hanya satu request EDIT rekomendasi secara bersamaan", async () => {
+  assert.ok(ownerId);
+  assert.ok(purchaseId);
+
+  const purchase = await prisma.purchases.findUniqueOrThrow({
+    where: { id: purchaseId },
+    select: {
+      purchase_items: {
+        select: { id: true, quantity: true, unit_price: true },
+      },
+    },
+  });
+  assert.ok(purchase);
+
+  const item = purchase.purchase_items[0];
+  assert.ok(item);
+
+  const results = await Promise.allSettled([
+    reviewAgentPurchase(
+      purchaseId,
+      ownerId,
+      { action: "EDIT", items: [{ purchaseItemId: item.id, quantity: 3 }] },
+      "OWNER",
+    ),
+    reviewAgentPurchase(
+      purchaseId,
+      ownerId,
+      { action: "EDIT", items: [{ purchaseItemId: item.id, quantity: 5 }] },
+      "OWNER",
+    ),
+  ]);
+
+  const fulfilled = results.filter((r) => r.status === "fulfilled");
+  const rejected = results.filter((r) => r.status === "rejected");
+
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+
+  const finalPurchase = await prisma.purchases.findUniqueOrThrow({
+    where: { id: purchaseId },
+    select: { status: true, subtotal: true },
+  });
+  assert.equal(finalPurchase.status, "PENDING_APPROVAL");
+
+  const finalItems = await prisma.purchase_items.findMany({
+    where: { purchase_id: purchaseId },
+    select: { quantity: true, line_total: true },
+  });
+  assert.equal(finalItems.length, 1);
+  // Hanya satu quantity yang menang, bukan keduanya
+  assert.ok(
+    finalItems[0].quantity.equals(new Prisma.Decimal("3")) ||
+      finalItems[0].quantity.equals(new Prisma.Decimal("5")),
+  );
+});

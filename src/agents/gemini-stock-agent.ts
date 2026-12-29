@@ -40,18 +40,31 @@ export async function analyzeStockWithGemini(
     temperature: 0.2,
   });
 
-  if (
-    !state.snapshotRead ||
-    !state.preview ||
-    !result.text.trim()
-  ) {
+  if (!state.snapshotRead || !state.preview) {
+    throw new Error("Gemini did not complete the required stock analysis");
+  }
+
+  const hasRecommendations = state.preview.recommendations.length > 0;
+
+  if (hasRecommendations && !state.created) {
+    throw new Error(
+      "Gemini did not create the required stock recommendations",
+    );
+  }
+
+  let aiSummary = result.text.trim();
+
+  if (!aiSummary && state.created) {
+    aiSummary =
+      "Rekomendasi pembelian berhasil dibuat dan menunggu persetujuan owner. Ringkasan teks dari AI tidak tersedia, tetapi data rekomendasi telah disimpan ke database.";
+  } else if (!aiSummary) {
     throw new Error("Gemini did not complete the required stock analysis");
   }
 
   return {
     ...(state.created ?? {}),
     plan: state.plans,
-    aiSummary: result.text.trim(),
+    aiSummary,
     model: modelId,
   };
 }

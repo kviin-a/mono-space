@@ -3,10 +3,60 @@ import { Prisma } from "@prisma/client";
 export const LEAD_TIME_DAYS = 3;
 export const COVER_DAYS = 7;
 
+const maxQuantity = new Prisma.Decimal("999999999.999");
+const maxMoney = new Prisma.Decimal("999999999999.99");
+
+function requireFiniteDecimal(
+  value: Prisma.Decimal,
+  label: string,
+): Prisma.Decimal {
+  if (value.isNaN() || !value.isFinite()) {
+    throw new RangeError(`${label} harus berupa angka yang valid`);
+  }
+  return value;
+}
+
+function requireNonNegativeDecimal(
+  value: Prisma.Decimal,
+  label: string,
+): Prisma.Decimal {
+  requireFiniteDecimal(value, label);
+  if (value.lessThan(0)) {
+    throw new RangeError(`${label} tidak boleh negatif`);
+  }
+  return value;
+}
+
+function requirePositiveDecimal(
+  value: Prisma.Decimal,
+  label: string,
+): Prisma.Decimal {
+  requireNonNegativeDecimal(value, label);
+  if (value.lessThanOrEqualTo(0)) {
+    throw new RangeError(`${label} harus positif`);
+  }
+  return value;
+}
+
+function requireMaxValue(
+  value: Prisma.Decimal,
+  max: Prisma.Decimal,
+  label: string,
+): Prisma.Decimal {
+  requireFiniteDecimal(value, label);
+  if (value.greaterThan(max)) {
+    throw new RangeError(`${label} melebihi batas maksimum yang didukung`);
+  }
+  return value;
+}
+
 export function getReorderPoint(
   minimumStock: Prisma.Decimal,
   dailyUsageAverage: Prisma.Decimal,
 ) {
+  requireNonNegativeDecimal(minimumStock, "minimum_stock");
+  requireNonNegativeDecimal(dailyUsageAverage, "daily_usage_average");
+
   const usageDuringLead = dailyUsageAverage.mul(LEAD_TIME_DAYS);
   return minimumStock.greaterThan(usageDuringLead)
     ? minimumStock
@@ -108,6 +158,23 @@ export function buildStockRecommendationPreview(
   const skipped: SkippedItem[] = [];
 
   for (const ingredient of ingredients) {
+    requirePositiveDecimal(
+      ingredient.minimumStock,
+      `minimum_stock (${ingredient.sku})`,
+    );
+    requireNonNegativeDecimal(
+      ingredient.dailyUsageAverage ?? new Prisma.Decimal(0),
+      `daily_usage_average (${ingredient.sku})`,
+    );
+    requireNonNegativeDecimal(
+      ingredient.currentQuantity,
+      `current_quantity (${ingredient.sku})`,
+    );
+    requireNonNegativeDecimal(
+      ingredient.purchasePrice,
+      `purchase_price (${ingredient.sku})`,
+    );
+
     const reorderPoint = getReorderPoint(
       ingredient.minimumStock,
       ingredient.dailyUsageAverage ?? new Prisma.Decimal(0),
@@ -158,6 +225,9 @@ export function buildStockRecommendationPreview(
       .plus((ingredient.dailyUsageAverage ?? new Prisma.Decimal(0)).mul(COVER_DAYS))
       .minus(ingredient.currentQuantity)
       .toDecimalPlaces(3);
+
+    requireMaxValue(quantity, maxQuantity, `quantity (${ingredient.sku})`);
+
     const dailyUsageAverage =
       ingredient.dailyUsageAverage ?? new Prisma.Decimal(0);
     const daysUntilEmpty =
@@ -170,6 +240,7 @@ export function buildStockRecommendationPreview(
     const lineTotal = quantity
       .mul(ingredient.purchasePrice)
       .toDecimalPlaces(2);
+
     const reason =
       `Pemakaian harian ${dailyUsageAverage.toString()} ${ingredient.unit}; ` +
       `stok diperkirakan habis dalam ${daysUntilEmpty} hari; ` +
@@ -201,7 +272,6 @@ export function buildStockRecommendationPreview(
   }
 
   const recommendations: PreviewGroup[] = [];
-  const maxMoney = new Prisma.Decimal("999999999999.99");
 
   for (const [supplierId, group] of groupedBySupplier) {
     if (group.subtotal.greaterThan(maxMoney)) {
