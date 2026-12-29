@@ -170,7 +170,7 @@ export async function getStockSnapshot() {
 
 export async function getStockRecommendationPreview(
   database: StockDatabase = prisma,) {
-  const ingredients = await prisma.ingredients.findMany({
+  const ingredients = await database.ingredients.findMany({
     where: {
       is_active: true,
       minimum_stock: { gt: 0 },
@@ -198,7 +198,7 @@ export async function getStockRecommendationPreview(
     orderBy: { id: "asc" },
   });
 
-  const openPurchaseItems = await prisma.purchase_items.findMany({
+  const openPurchaseItems = await database.purchase_items.findMany({
     where: {
       purchases: {
         is: {
@@ -220,7 +220,7 @@ export async function getStockRecommendationPreview(
   const openPurchasesByIngredient =
     groupOpenPurchaseItems(openPurchaseItems);
 
-  const dailyUsage = await getDailyUsage(prisma);
+  const dailyUsage = await getDailyUsage(database);
 
   const recommendationIngredients: StockRecommendationIngredient[] =
     ingredients.map((ingredient) => ({
