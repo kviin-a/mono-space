@@ -106,7 +106,7 @@ function parsePurchaseItem(
     value.unitPrice,
     "unitPrice",
     2,
-    99_999_999_999.99,
+    999_999_999_999.99,
   );
   if ("error" in unitPrice) return unitPrice;
 
@@ -119,7 +119,9 @@ function parsePurchaseItem(
   };
 }
 
-function parseCreatePurchase(value: unknown): ParseResult<CreatePurchaseInput> {
+export function parseCreatePurchase(
+  value: unknown,
+): ParseResult<CreatePurchaseInput> {
   if (!isRecord(value)) {
     return { error: "Body harus berupa object JSON" };
   }

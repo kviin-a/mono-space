@@ -101,8 +101,8 @@ function requireValidUnitPrice(value: number, label: string): Prisma.Decimal {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new RangeError(`${label} harus berupa angka yang valid`);
   }
-  if (value < 0) {
-    throw new RangeError(`${label} tidak boleh negatif`);
+  if (value <= 0) {
+    throw new RangeError(`${label} harus positif`);
   }
   const decimal = new Prisma.Decimal(value);
   const scaled = decimal.toDecimalPlaces(2);
@@ -180,7 +180,14 @@ export async function createPurchase(
   const lines = input.items.map((item) => {
     const quantity = requireValidQuantity(item.quantity, "quantity");
     const unitPrice = requireValidUnitPrice(item.unitPrice, "unit_price");
-    const lineTotal = quantity.mul(unitPrice).toDecimalPlaces(2);
+    const rawLineTotal = quantity.mul(unitPrice);
+    const lineTotal = rawLineTotal.toDecimalPlaces(2);
+
+    if (!rawLineTotal.equals(lineTotal)) {
+      throw new RangeError(
+        "Line total harus memiliki maksimal 2 angka desimal",
+      );
+    }
 
     if (lineTotal.greaterThan(maxMoney)) {
       throw new RangeError("Line total melebihi batas yang didukung");
@@ -578,9 +585,14 @@ export async function reviewAgentPurchase(
           `quantity item ${currentItem.id.toString()}`,
         );
 
-        const lineTotal = currentItem.unit_price
-          .mul(quantity)
-          .toDecimalPlaces(2);
+        const rawLineTotal = currentItem.unit_price.mul(quantity);
+        const lineTotal = rawLineTotal.toDecimalPlaces(2);
+
+        if (!rawLineTotal.equals(lineTotal)) {
+          throw new RangeError(
+            "Line total harus memiliki maksimal 2 angka desimal",
+          );
+        }
 
         if (lineTotal.greaterThan(maxMoney)) {
           throw new RangeError("Line total melebihi batas yang didukung");
