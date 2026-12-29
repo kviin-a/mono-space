@@ -11,10 +11,15 @@ import {
   createMonoSpaceAgentTools,
   MONO_SPACE_AGENT_INSTRUCTIONS,
 } from "@/agents/mono-space.agent";
-import { getStockSnapshot } from "@/agents/stock-monitor.agent";
+import {
+  getStockSnapshot,
+  getStockRecommendationPreview,
+} from "@/agents/stock-monitor.agent";
+
 import {
   classifyTerminalRequest,
   formatStockSnapshot,
+  formatStockRecommendationPreview,
 } from "@/agents/terminal-request";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import {
@@ -201,6 +206,55 @@ export async function POST(request: Request) {
         500,
         "STOCK_SNAPSHOT_FAILED",
         "Gagal mengambil atau menyimpan data stok.",
+      );
+    }
+  }
+
+  // 7. Jalur deterministik untuk preview rekomendasi restock.
+  // Hanya menghitung dan menampilkan rekomendasi.
+  // Tidak membuat purchase atau mengubah stok.
+  if (task === "restock-preview") {
+    try {
+      const preview = await getStockRecommendationPreview();
+      const answer = formatStockRecommendationPreview(preview);
+
+      const saved = await saveAssistantMessage(
+        auth.user.id,
+        conversationId,
+        answer,
+      );
+
+      if (!saved) {
+        console.error(
+          "Restock preview answer could not be persisted.",
+          { conversationId },
+        );
+
+        return errorResponse(
+          500,
+          "ASSISTANT_STORAGE_FAILED",
+          "Preview berhasil dibuat tetapi gagal disimpan.",
+        );
+      }
+
+      return new Response(answer, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Conversation-Id": conversationId,
+        },
+      });
+    } catch (error) {
+      console.error(
+        "POST /api/agent/chat restock preview failed:",
+        error,
+      );
+
+      return errorResponse(
+        500,
+        "RESTOCK_PREVIEW_FAILED",
+        "Gagal membuat preview rekomendasi restock.",
       );
     }
   }
