@@ -154,13 +154,11 @@ export async function POST(request: Request) {
 
   const conversationId = conversation.conversationId;
   const lastUserMessage = parsed.value.message;
+  const task = classifyTerminalRequest(lastUserMessage);
 
   // 6. Jalur cepat untuk pertanyaan kondisi stok.
   // Tidak membutuhkan Gemini, tetapi hasil tetap disimpan.
-  if (
-    classifyTerminalRequest(lastUserMessage) ===
-    "stock-snapshot"
-  ) {
+  if (task === "stock-snapshot") {
     try {
       const snapshot = await getStockSnapshot();
       const answer = formatStockSnapshot(snapshot);
@@ -216,21 +214,33 @@ export async function POST(request: Request) {
     );
   }
 
-  // 8. Inisialisasi model.
-  const modelId =
-    process.env.GEMINI_MODEL?.trim() || "gemini-helium";
+  // 8. Pemilihan model Gemini berdasarkan jenis tugas.
+  function selectModel(task: string): string {
+    const complexTasks = [
+      "sales-analysis",
+      "stock-analysis",
+      "purchase-recommendation",
+      "restock-preview",
+    ];
 
+    return complexTasks.includes(task)
+      ? process.env.GEMINI_MODEL_SMART!
+      : process.env.GEMINI_MODEL_FAST!;
+  }
+  const modelId = selectModel(task);
+  
   // Hak akses tool ditentukan berdasarkan role server.
   const { tools } = createMonoSpaceAgentTools({
     userId: auth.user.id,
     role: auth.user.role,
+    allowRecommendationCreation:
+      auth.user.role === "OWNER",
   });
 
   try {
     // 9. Menjalankan AI Agent.
     const result = streamText({
       model: google(modelId),
-
       instructions: MONO_SPACE_AGENT_INSTRUCTIONS,
 
       // Riwayat berasal dari database, bukan browser.
