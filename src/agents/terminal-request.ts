@@ -95,9 +95,44 @@ export function formatStockSnapshot(snapshot: StockSnapshot) {
   ].join("\n");
 }
 
+
 export function formatStockRecommendationPreview(
   preview: StockRecommendationPreview,
+  role: "OWNER" | "STAFF" = "OWNER",
 ) {
+  // STAFF hanya mendapatkan informasi operasional.
+  // Jangan tampilkan harga, subtotal, supplier, atau referensi pembelian.
+  if (role === "STAFF") {
+    const recommendedItems = preview.recommendations.flatMap(
+      (recommendation) => recommendation.items,
+    );
+
+    const lines = [
+      "Ringkasan operasional restock (tidak ada pembelian yang dibuat).",
+      `Jumlah bahan yang direkomendasikan: ${recommendedItems.length}.`,
+    ];
+
+    if (recommendedItems.length === 0) {
+      lines.push("Tidak ada bahan yang memenuhi syarat untuk direstock.");
+    } else {
+      for (const item of recommendedItems) {
+        lines.push(
+          `- ${item.name} (${item.sku}): rekomendasi ${item.quantity} ${item.unit}; ` +
+            `stok saat ini ${item.currentQuantity}, minimum ${item.minimumStock}.`,
+        );
+      }
+    }
+
+    if (preview.skipped.length > 0) {
+      lines.push(
+        `Bahan yang belum dapat direkomendasikan: ${preview.skipped.length}.`,
+      );
+    }
+
+    return lines.join("\n");
+  }
+
+  // OWNER mendapatkan informasi lengkap.
   const lines = [
     "Preview rekomendasi restock (tidak ada pembelian yang dibuat).",
   ];
@@ -110,6 +145,7 @@ export function formatStockRecommendationPreview(
     lines.push(
       `Supplier: ${recommendation.supplier.name}; estimasi total ${recommendation.subtotal}.`,
     );
+
     for (const item of recommendation.items) {
       lines.push(
         `- ${item.name} (${item.sku}): rekomendasi ${item.quantity} ${item.unit}; ` +
@@ -121,13 +157,19 @@ export function formatStockRecommendationPreview(
 
   if (preview.skipped.length > 0) {
     lines.push("Item dilewati:");
+
     for (const item of preview.skipped) {
       const purchaseReferences = item.openPurchases
-        ?.map((purchase) => `#${purchase.purchaseId} (${purchase.status})`)
+        ?.map(
+          (purchase) =>
+            `#${purchase.purchaseId} (${purchase.status})`,
+        )
         .join(", ");
+
       const purchaseDetails = purchaseReferences
         ? `; pembelian terbuka: ${purchaseReferences}`
         : "";
+
       lines.push(
         `- ${item.name} (${item.sku}): ${item.reason}${purchaseDetails}.`,
       );
@@ -136,3 +178,4 @@ export function formatStockRecommendationPreview(
 
   return lines.join("\n");
 }
+
