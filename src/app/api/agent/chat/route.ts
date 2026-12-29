@@ -213,10 +213,15 @@ export async function POST(request: Request) {
   // 7. Jalur deterministik untuk preview rekomendasi restock.
   // Hanya menghitung dan menampilkan rekomendasi.
   // Tidak membuat purchase atau mengubah stok.
+
   if (task === "restock-preview") {
     try {
       const preview = await getStockRecommendationPreview();
-      const answer = formatStockRecommendationPreview(preview);
+
+      const answer = formatStockRecommendationPreview(
+        preview,
+        auth.user.role === "OWNER" ? "OWNER" : "STAFF",
+      );
 
       const saved = await saveAssistantMessage(
         auth.user.id,
@@ -258,6 +263,7 @@ export async function POST(request: Request) {
       );
     }
   }
+
 
   // 7. Validasi konfigurasi Gemini.
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
