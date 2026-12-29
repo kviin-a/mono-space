@@ -52,6 +52,7 @@ type ChatMessage = {
 
 type Conversation = {
   id: string;
+  serverId: string | null;
   title: string;
   messages: ChatMessage[];
 };
@@ -239,10 +240,17 @@ export function AdminAssistantChat({
     id: string,
     title: string,
     nextMessages: ChatMessage[],
+    serverId?: string | null,
   ) {
     setConversations((current) => {
+      const existing = current.find((conversation) => conversation.id === id);
       const remaining = current.filter((conversation) => conversation.id !== id);
-      return [{ id, title, messages: nextMessages }, ...remaining].slice(0, 12);
+      return [{
+        id,
+        serverId: serverId !== undefined ? serverId : existing?.serverId ?? null,
+        title,
+        messages: nextMessages,
+      }, ...remaining].slice(0, 12);
     });
   }
 
@@ -268,7 +276,12 @@ export function AdminAssistantChat({
     setStatusMessage(null);
     setIsConfirmingRecommendation(false);
 
-    return { id, title, nextMessages };
+    return {
+      id,
+      title,
+      nextMessages,
+      serverConversationId: current?.serverId ?? null,
+    };
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -280,32 +293,37 @@ export function AdminAssistantChat({
     const trimmedContent = content.trim();
     if (!trimmedContent || isSending) return;
 
-    const { id, title, nextMessages } = startMessage(trimmedContent);
+    const {
+      id,
+      title,
+      nextMessages,
+      serverConversationId: initialServerConversationId,
+    } = startMessage(trimmedContent);
+    let serverConversationId = initialServerConversationId;
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setDraft("");
     setIsSending(true);
-
-    const requestMessages = nextMessages.map(({ role, content: message }) => ({
-      role,
-      content: message,
-    })).slice(-12);
-    while (
-      requestMessages.length > 1 &&
-      requestMessages.reduce((length, message) => length + message.content.length, 0) >
-        8000
-    ) {
-      requestMessages.shift();
-    }
 
     let assistantReply = "";
     try {
       const response = await fetch("/api/agent/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: requestMessages }),
+        body: JSON.stringify({
+          conversationId: serverConversationId,
+          message: trimmedContent,
+        }),
         signal: controller.signal,
       });
+
+      // ID lokal hanya untuk UI. ID server dipakai untuk melanjutkan
+      // percakapan yang tersimpan di database.
+      const responseConversationId = response.headers.get("X-Conversation-Id");
+      if (responseConversationId) {
+        serverConversationId = responseConversationId;
+        saveConversation(id, title, nextMessages, serverConversationId);
+      }
 
       if (!response.ok) {
         let payload: unknown;
@@ -343,7 +361,7 @@ export function AdminAssistantChat({
               role: "assistant",
               content: assistantReply,
             },
-          ]);
+          ], serverConversationId);
         }
         assistantReply += decoder.decode();
       } finally {
@@ -363,7 +381,7 @@ export function AdminAssistantChat({
           role: "assistant",
           content: finalReply,
         },
-      ]);
+      ], serverConversationId);
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         saveConversation(
@@ -379,10 +397,11 @@ export function AdminAssistantChat({
                 },
               ]
             : nextMessages,
+          serverConversationId,
         );
         setStatusMessage(translate("Response stopped. You can try again."));
       } else {
-        saveConversation(id, title, nextMessages);
+        saveConversation(id, title, nextMessages, serverConversationId);
         setDraft(trimmedContent);
         setErrorMessage(
           error instanceof Error
