@@ -40,7 +40,11 @@ export async function analyzeStockWithGemini(
     temperature: 0.2,
   });
 
-  if (!(state.snapshotRead || state.preview) || !result.text.trim()) {
+  if (
+    !state.snapshotRead ||
+    !state.preview ||
+    !result.text.trim()
+  ) {
     throw new Error("Gemini did not complete the required stock analysis");
   }
 
