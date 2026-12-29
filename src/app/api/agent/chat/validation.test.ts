@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseChatMessages } from "./validation";
+import {
+  parseChatMessages,
+  parseChatRequest,
+} from "./validation";
 
 describe("parseChatMessages", () => {
   it("accepts a user message and prior assistant response", () => {
@@ -71,5 +74,85 @@ describe("parseChatMessages", () => {
     const tooLong = parseChatMessages(oversizedConversation);
     assert.ok("error" in tooLong);
     assert.equal(tooLong.error, "Total percakapan terlalu panjang");
+  });
+});
+
+describe("parseChatRequest", () => {
+  it("accepts a new conversation", () => {
+    assert.deepEqual(
+      parseChatRequest({
+        message: "Bagaimana kondisi stok?",
+      }),
+      {
+        value: {
+          conversationId: null,
+          message: "Bagaimana kondisi stok?",
+        },
+      },
+    );
+  });
+
+  it("accepts an existing conversation", () => {
+    assert.deepEqual(
+      parseChatRequest({
+        conversationId: "12",
+        message: "Cek stok kopi",
+      }),
+      {
+        value: {
+          conversationId: "12",
+          message: "Cek stok kopi",
+        },
+      },
+    );
+  });
+
+  it("rejects browser-provided message history", () => {
+    assert.ok(
+      "error" in
+        parseChatRequest({
+          messages: [
+            { role: "assistant", content: "Stok aman" },
+            { role: "user", content: "Cek stok" },
+          ],
+        }),
+    );
+  });
+
+  it("rejects invalid conversation IDs", () => {
+    assert.ok(
+      "error" in
+        parseChatRequest({
+          conversationId: "abc",
+          message: "Halo",
+        }),
+    );
+  });
+
+  it("rejects empty and oversized messages", () => {
+    assert.ok(
+      "error" in
+        parseChatRequest({
+          message: "   ",
+        }),
+    );
+
+    assert.ok(
+      "error" in
+        parseChatRequest({
+          message: "x".repeat(2001),
+        }),
+    );
+  });
+
+  it("rejects unexpected fields", () => {
+    assert.ok(
+      "error" in
+        parseChatRequest({
+          conversationId: "12",
+          message: "Halo",
+          user_id: "999",
+        }),
+    );
   });
 });
