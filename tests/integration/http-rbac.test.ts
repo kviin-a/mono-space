@@ -414,6 +414,7 @@ it("allows OWNER to approve, reject, and edit recommendations", async () => {
     headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
     body: JSON.stringify({ purchaseId: approve.id.toString(), action: "APPROVE" }),
   });
+
   assert.equal(approveResponse.status, 200);
   const approved = await prisma.purchases.findUniqueOrThrow({
     where: { id: approve.id },
@@ -453,6 +454,37 @@ it("allows OWNER to approve, reject, and edit recommendations", async () => {
   assert.equal(edited.status, "PENDING_APPROVAL");
   assert.equal(Number(edited.purchase_items[0].quantity.toString()), 2.5);
   assert.equal(Number(edited.subtotal.toString()), 250);
+});
+
+it("keeps agent analyze OWNER-only and chat available to OWNER/STAFF", async () => {
+  const staffAnalyze = await fetch(`${baseUrl}/api/agent/analyze`, {
+    method: "POST",
+    headers: { ...headers(staffCookie), "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(staffAnalyze.status, 403);
+
+  const ownerAnalyze = await fetch(`${baseUrl}/api/agent/analyze`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(ownerAnalyze.status, 503);
+  const ownerAnalyzeBody = await ownerAnalyze.json();
+  assert.equal(ownerAnalyzeBody.error.code, "AI_NOT_CONFIGURED");
+
+  for (const cookie of [ownerCookie, staffCookie]) {
+    const chat = await fetch(`${baseUrl}/api/agent/chat`, {
+      method: "POST",
+      headers: { ...headers(cookie), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [{ role: "user", content: "Halo" }],
+      }),
+    });
+    assert.equal(chat.status, 503);
+    const chatBody = await chat.json();
+    assert.equal(chatBody.error.code, "AI_NOT_CONFIGURED");
+  }
 });
 
 it("allows STAFF to view recommendations but blocks mutations", async () => {

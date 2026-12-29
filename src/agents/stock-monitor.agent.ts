@@ -56,6 +56,37 @@ export class StockRecommendationPreviewChangedError extends Error {
   }
 }
 
+export class StockRecommendationConflictError extends Error {
+  constructor() {
+    super(
+      "Rekomendasi tidak dapat dibuat karena data stok berubah bersamaan. Buat preview baru dan coba kembali.",
+    );
+    this.name = "StockRecommendationConflictError";
+  }
+}
+
+export async function retrySerializableTransaction<T>(
+  operation: () => Promise<T>,
+) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const isConflict =
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2034";
+      if (!isConflict || attempt === 3) {
+        if (isConflict) {
+          throw new StockRecommendationConflictError();
+        }
+        throw error;
+      }
+    }
+  }
+
+  throw new StockRecommendationConflictError();
+}
+
 export async function getStockSnapshot() {
   const ingredients = await prisma.ingredients.findMany({
     where: {
@@ -218,8 +249,9 @@ export async function analyzeStockAndCreateRecommendations(
   userId: bigint,
   expectedPreview: StockRecommendationPreview,
 ) {
-  return prisma.$transaction(
-    async (database) => {
+  const createInTransaction = () =>
+    prisma.$transaction(
+      async (database) => {
       const ingredients = await database.ingredients.findMany({
         where: {
           is_active: true,
@@ -404,9 +436,11 @@ export async function analyzeStockAndCreateRecommendations(
         message:
           "Analisis aturan stok selesai; rekomendasi menunggu persetujuan owner",
       };
-    },
-    {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    },
-  );
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
+
+  return retrySerializableTransaction(createInTransaction);
 }

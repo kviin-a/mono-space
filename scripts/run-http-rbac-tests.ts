@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "dotenv";
 
@@ -28,6 +28,8 @@ const env: NodeJS.ProcessEnv = {
   DATABASE_URL: testDatabaseUrl,
   NODE_ENV: "development",
   APP_ORIGIN: baseUrl,
+  NEXT_DIST_DIR: ".next-http-rbac",
+  GOOGLE_GENERATIVE_AI_API_KEY: "",
   TRUSTED_PROXY_SHARED_SECRET: "mono-space-http-rbac-test-secret",
 };
 
@@ -80,6 +82,10 @@ async function main() {
   } finally {
     server.kill();
     setTimeout(() => {
+      rmSync(resolve(process.cwd(), ".next-http-rbac"), {
+        recursive: true,
+        force: true,
+      });
       process.exit(process.exitCode ?? 0);
     }, 500);
   }

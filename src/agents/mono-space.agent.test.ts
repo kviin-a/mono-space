@@ -82,7 +82,7 @@ describe("Mono Space Agent create_recommendations validasi snapshot", () => {
     };
 
     const createTool = tools as unknown as {
-      create_recommendations: { execute: (input: {}) => Promise<unknown> };
+      create_recommendations: { execute: (input: object) => Promise<unknown> };
     };
 
     await assert.rejects(
@@ -108,7 +108,7 @@ describe("Mono Space Agent create_recommendations validasi snapshot", () => {
     };
 
     const createTool = tools as unknown as {
-      create_recommendations: { execute: (input: {}) => Promise<unknown> };
+      create_recommendations: { execute: (input: object) => Promise<unknown> };
     };
 
     await assert.rejects(
@@ -154,7 +154,7 @@ describe("Mono Space Agent create_recommendations validasi snapshot", () => {
     state.created = { recommendations: [], skipped: [], message: "sudah ada" };
 
     const createTool = tools as unknown as {
-      create_recommendations: { execute: (input: {}) => Promise<unknown> };
+      create_recommendations: { execute: (input: object) => Promise<unknown> };
     };
 
     await assert.rejects(

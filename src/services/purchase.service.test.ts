@@ -100,6 +100,13 @@ describe("Purchase service validasi input", () => {
     );
   });
 
+  it("menolak line total dengan presisi lebih dari 2 desimal", async () => {
+    await assert.rejects(
+      createPurchase(inputWith([{ ingredientId, quantity: 1.001, unitPrice: 10.25 }]), role, userId),
+      (error: unknown) => error instanceof RangeError,
+    );
+  });
+
   it("menolak subtotal overflow melebihi DECIMAL(14,2)", async () => {
     const bigPrice = new Prisma.Decimal("999999999999.99");
     await assert.rejects(
@@ -110,7 +117,24 @@ describe("Purchase service validasi input", () => {
 
   it("menerima quantity dan harga yang valid (gagal di DB karena supplier tidak ada)", async () => {
     await assert.rejects(
-      createPurchase(inputWith([{ ingredientId, quantity: 1.5, unitPrice: 10.25 }]), role, userId),
+      createPurchase(inputWith([{ ingredientId, quantity: 1.5, unitPrice: 10 }]), role, userId),
+      (error: unknown) =>
+        error instanceof Error &&
+        (error.message.includes("tidak ditemukan") ||
+          error.message.includes("Supplier")),
+    );
+  });
+
+  it("menolak line total batas maksimum quantity karena presisi melebihi 2 desimal", async () => {
+    await assert.rejects(
+      createPurchase(inputWith([{ ingredientId, quantity: 999_999_999.999, unitPrice: 1 }]), role, userId),
+      (error: unknown) => error instanceof RangeError,
+    );
+  });
+
+  it("menerima batas maksimum harga DECIMAL(14,2)", async () => {
+    await assert.rejects(
+      createPurchase(inputWith([{ ingredientId, quantity: 1, unitPrice: 999_999_999_999.99 }]), role, userId),
       (error: unknown) =>
         error instanceof Error &&
         (error.message.includes("tidak ditemukan") ||

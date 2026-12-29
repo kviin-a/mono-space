@@ -24,6 +24,7 @@ export class PurchaseServiceError extends Error {
       | "PURCHASE_NOT_DRAFT"
       | "RECOMMENDATION_NOT_FOUND"
       | "RECOMMENDATION_NOT_PENDING"
+      | "RECOMMENDATION_CONFLICT"
       | "RECOMMENDATION_ITEMS_MISMATCH",
     message: string,
   ) {
@@ -101,8 +102,8 @@ function requireValidUnitPrice(value: number, label: string): Prisma.Decimal {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new RangeError(`${label} harus berupa angka yang valid`);
   }
-  if (value < 0) {
-    throw new RangeError(`${label} tidak boleh negatif`);
+  if (value <= 0) {
+    throw new RangeError(`${label} harus positif`);
   }
   const decimal = new Prisma.Decimal(value);
   const scaled = decimal.toDecimalPlaces(2);
@@ -180,7 +181,14 @@ export async function createPurchase(
   const lines = input.items.map((item) => {
     const quantity = requireValidQuantity(item.quantity, "quantity");
     const unitPrice = requireValidUnitPrice(item.unitPrice, "unit_price");
-    const lineTotal = quantity.mul(unitPrice).toDecimalPlaces(2);
+    const rawLineTotal = quantity.mul(unitPrice);
+    const lineTotal = rawLineTotal.toDecimalPlaces(2);
+
+    if (!rawLineTotal.equals(lineTotal)) {
+      throw new RangeError(
+        "Line total harus memiliki maksimal 2 angka desimal",
+      );
+    }
 
     if (lineTotal.greaterThan(maxMoney)) {
       throw new RangeError("Line total melebihi batas yang didukung");
@@ -490,6 +498,32 @@ export async function reviewAgentPurchase(
   }
 
   return prisma.$transaction(async (database) => {
+    const initialPurchase = await database.purchases.findUnique({
+      where: { id: purchaseId },
+      select: {
+        purchase_items: {
+          select: {
+            id: true,
+            quantity: true,
+          },
+        },
+      },
+    });
+
+    if (!initialPurchase) {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_NOT_FOUND",
+        "Rekomendasi pembelian tidak ditemukan",
+      );
+    }
+
+    const initialItemsById = new Map(
+      initialPurchase.purchase_items.map((item) => [
+        item.id.toString(),
+        item.quantity,
+      ]),
+    );
+
     const lockedPurchases = await database.$queryRaw<
       { id: bigint; status: string }[]
     >`
@@ -511,6 +545,31 @@ export async function reviewAgentPurchase(
       throw new PurchaseServiceError(
         "RECOMMENDATION_NOT_PENDING",
         "Rekomendasi ini tidak lagi menunggu persetujuan",
+      );
+    }
+
+    const currentItems = await database.$queryRaw<
+      { id: bigint; quantity: Prisma.Decimal }[]
+    >(Prisma.sql`
+      SELECT id, quantity
+      FROM purchase_items
+      WHERE purchase_id = ${purchaseId}
+      FOR UPDATE
+    `);
+
+    if (
+      currentItems.length !== initialItemsById.size ||
+      currentItems.some((item) => {
+        const initialQuantity = initialItemsById.get(item.id.toString());
+        return (
+          !initialQuantity ||
+          !item.quantity.equals(initialQuantity)
+        );
+      })
+    ) {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_CONFLICT",
+        "Rekomendasi sudah diubah oleh permintaan lain. Muat ulang lalu coba kembali.",
       );
     }
 
@@ -578,9 +637,14 @@ export async function reviewAgentPurchase(
           `quantity item ${currentItem.id.toString()}`,
         );
 
-        const lineTotal = currentItem.unit_price
-          .mul(quantity)
-          .toDecimalPlaces(2);
+        const rawLineTotal = currentItem.unit_price.mul(quantity);
+        const lineTotal = rawLineTotal.toDecimalPlaces(2);
+
+        if (!rawLineTotal.equals(lineTotal)) {
+          throw new RangeError(
+            "Line total harus memiliki maksimal 2 angka desimal",
+          );
+        }
 
         if (lineTotal.greaterThan(maxMoney)) {
           throw new RangeError("Line total melebihi batas yang didukung");

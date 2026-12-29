@@ -221,10 +221,10 @@ export function buildStockRecommendationPreview(
       continue;
     }
 
-    const quantity = reorderPoint
+    const exactQuantity = reorderPoint
       .plus((ingredient.dailyUsageAverage ?? new Prisma.Decimal(0)).mul(COVER_DAYS))
-      .minus(ingredient.currentQuantity)
-      .toDecimalPlaces(3);
+      .minus(ingredient.currentQuantity);
+    const quantity = exactQuantity.toDecimalPlaces(3, 0);
 
     requireMaxValue(quantity, maxQuantity, `quantity (${ingredient.sku})`);
 
@@ -239,7 +239,7 @@ export function buildStockRecommendationPreview(
         : "tidak diketahui";
     const lineTotal = quantity
       .mul(ingredient.purchasePrice)
-      .toDecimalPlaces(2);
+      .toDecimalPlaces(2, 4);
 
     const reason =
       `Pemakaian harian ${dailyUsageAverage.toString()} ${ingredient.unit}; ` +

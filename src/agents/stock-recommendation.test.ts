@@ -140,6 +140,52 @@ describe("buildStockRecommendationPreview", () => {
     assert.equal(preview.recommendations[0]?.items[0]?.quantity, "16");
   });
 
+  it("membulatkan quantity ke atas hingga 3 desimal untuk mencegah kekurangan stok", () => {
+    const preview = buildStockRecommendationPreview(
+      [
+        ingredient({
+          minimumStock: new Prisma.Decimal("3"),
+          currentQuantity: new Prisma.Decimal("1.9995"),
+          dailyUsageAverage: new Prisma.Decimal(0),
+        }),
+      ],
+      new Map(),
+    );
+
+    assert.equal(preview.recommendations[0]?.items[0]?.quantity, "1.001");
+  });
+
+  it("menerima nilai nol untuk penggunaan harian dan stok saat ini", () => {
+    const preview = buildStockRecommendationPreview(
+      [
+        ingredient({
+          currentQuantity: new Prisma.Decimal(0),
+          dailyUsageAverage: new Prisma.Decimal(0),
+        }),
+      ],
+      new Map(),
+    );
+
+    assert.equal(preview.recommendations[0]?.items[0]?.quantity, "3");
+  });
+
+  it("menolak quantity yang melebihi batas DECIMAL(12,3)", () => {
+    assert.throws(
+      () =>
+        buildStockRecommendationPreview(
+          [
+            ingredient({
+              minimumStock: new Prisma.Decimal("999999999.999"),
+              currentQuantity: new Prisma.Decimal(0),
+              dailyUsageAverage: new Prisma.Decimal(1),
+            }),
+          ],
+          new Map(),
+        ),
+      RangeError,
+    );
+  });
+
   it("skips supplier totals that exceed the purchase amount limit", () => {
     const preview = buildStockRecommendationPreview(
       [

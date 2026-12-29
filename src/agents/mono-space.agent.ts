@@ -21,6 +21,7 @@ type CreatedRecommendations = Awaited<
 export type MonoSpaceAgentState = {
   preview: Preview | undefined;
   created: CreatedRecommendations | null;
+  creationError?: unknown;
   snapshotRead: boolean;
   plans: { steps: string[]; reason?: string }[];
 };
@@ -137,10 +138,15 @@ export function createMonoSpaceAgentTools({
           );
         }
 
-        state.created = await analyzeStockAndCreateRecommendations(
-          userId,
-          state.preview,
-        );
+        try {
+          state.created = await analyzeStockAndCreateRecommendations(
+            userId,
+            state.preview,
+          );
+        } catch (error) {
+          state.creationError = error;
+          throw error;
+        }
 
         return state.created;
       },

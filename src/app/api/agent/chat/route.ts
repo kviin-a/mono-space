@@ -7,15 +7,15 @@ import {
   toTextStream,
 } from "ai";
 
+import {
+  createMonoSpaceAgentTools,
+  MONO_SPACE_AGENT_INSTRUCTIONS,
+} from "@/agents/mono-space.agent";
 import { getStockSnapshot } from "@/agents/stock-monitor.agent";
 import {
   classifyTerminalRequest,
   formatStockSnapshot,
 } from "@/agents/terminal-request";
-import {
-  createMonoSpaceAgentTools,
-  MONO_SPACE_AGENT_INSTRUCTIONS,
-} from "@/agents/mono-space.agent";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import {
   consumeApiRateLimit,
@@ -26,15 +26,11 @@ import {
   getSafeGeminiErrorMessage,
 } from "@/lib/gemini-error";
 import { readBoundedJson } from "@/lib/request-json";
-import { parseChatMessages } from "./validation";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value)
-  );
-}
+import {
+  prepareConversation,
+  saveAssistantMessage,
+} from "@/services/ai-conversation.service";
+import { parseChatRequest } from "./validation";
 
 function errorResponse(
   status: number,
@@ -54,14 +50,14 @@ function errorResponse(
 }
 
 export async function POST(request: Request) {
-  // 1. Autentikasi pengguna
+  // 1. Autentikasi dan validasi Origin.
   const auth = await requireAuthenticatedUser(request);
 
   if ("response" in auth) {
     return auth.response;
   }
 
-  // 2. Membaca body dengan batas ukuran
+  // 2. Membaca body dengan batas ukuran.
   const bodyResult = await readBoundedJson(request, 40_000);
 
   if (bodyResult.type === "too_large") {
@@ -80,22 +76,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = bodyResult.value;
-
-  // 3. Validasi struktur body
-  if (
-    !isRecord(body) ||
-    Object.keys(body).some((key) => key !== "messages")
-  ) {
-    return errorResponse(
-      400,
-      "VALIDATION_ERROR",
-      "Body hanya boleh berisi messages",
-    );
-  }
-
-  // 4. Validasi percakapan
-  const parsed = parseChatMessages(body.messages);
+  // 3. Validasi request baru.
+  // Browser hanya boleh mengirim conversationId dan message.
+  const parsed = parseChatRequest(bodyResult.value);
 
   if ("error" in parsed) {
     return errorResponse(
@@ -105,7 +88,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // 5. Rate limiting
+  // 4. Rate limiting.
   let limit: Awaited<
     ReturnType<typeof consumeApiRateLimit>
   >;
@@ -138,30 +121,78 @@ export async function POST(request: Request) {
     );
   }
 
-  // 6. Jalur cepat untuk pertanyaan kondisi stok
-  // Tidak memanggil Gemini karena data stok dapat diambil langsung.
-  const lastUserMessage = [...parsed.value]
-    .reverse()
-    .find((message) => message.role === "user");
+  // 5. Buat atau ambil percakapan milik user login.
+  // Pesan USER disimpan dan riwayat diambil dari MySQL.
+  let conversation;
 
+  try {
+    conversation = await prepareConversation(
+      auth.user.id,
+      parsed.value.conversationId,
+      parsed.value.message,
+    );
+  } catch (error) {
+    console.error(
+      "POST /api/agent/chat conversation failed:",
+      error,
+    );
+
+    return errorResponse(
+      500,
+      "CONVERSATION_STORAGE_FAILED",
+      "Gagal menyimpan percakapan.",
+    );
+  }
+
+  if (!conversation) {
+    return errorResponse(
+      404,
+      "CONVERSATION_NOT_FOUND",
+      "Percakapan tidak ditemukan.",
+    );
+  }
+
+  const conversationId = conversation.conversationId;
+  const lastUserMessage = parsed.value.message;
+
+  // 6. Jalur cepat untuk pertanyaan kondisi stok.
+  // Tidak membutuhkan Gemini, tetapi hasil tetap disimpan.
   if (
-    lastUserMessage &&
-    classifyTerminalRequest(lastUserMessage.content) ===
-      "stock-snapshot"
+    classifyTerminalRequest(lastUserMessage) ===
+    "stock-snapshot"
   ) {
     try {
       const snapshot = await getStockSnapshot();
+      const answer = formatStockSnapshot(snapshot);
 
-      return new Response(
-        formatStockSnapshot(snapshot),
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "text/plain; charset=utf-8",
-            "Cache-Control": "no-store",
-          },
-        },
+      const saved = await saveAssistantMessage(
+        auth.user.id,
+        conversationId,
+        answer,
       );
+
+      if (!saved) {
+        console.error(
+          "Stock snapshot answer could not be persisted.",
+          { conversationId },
+        );
+
+        return errorResponse(
+          500,
+          "ASSISTANT_STORAGE_FAILED",
+          "Jawaban berhasil dibuat tetapi gagal disimpan.",
+        );
+      }
+
+      return new Response(answer, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Conversation-Id": conversationId,
+        },
+      });
+
     } catch (error) {
       console.error(
         "POST /api/agent/chat stock snapshot failed:",
@@ -171,12 +202,12 @@ export async function POST(request: Request) {
       return errorResponse(
         500,
         "STOCK_SNAPSHOT_FAILED",
-        "Gagal mengambil data stok dari database.",
+        "Gagal mengambil atau menyimpan data stok.",
       );
     }
   }
 
-  // 7. Validasi konfigurasi Gemini
+  // 7. Validasi konfigurasi Gemini.
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
     return errorResponse(
       503,
@@ -185,25 +216,25 @@ export async function POST(request: Request) {
     );
   }
 
-  // 8. Inisialisasi model
+  // 8. Inisialisasi model.
   const modelId =
     process.env.GEMINI_MODEL?.trim() || "gemini-helium";
 
-  // Hak akses tool ditentukan berdasarkan role di agent.
-  // Tidak perlu mengirim canCreateRecommendations.
+  // Hak akses tool ditentukan berdasarkan role server.
   const { tools } = createMonoSpaceAgentTools({
     userId: auth.user.id,
     role: auth.user.role,
   });
 
   try {
-    // 9. Menjalankan AI Agent
+    // 9. Menjalankan AI Agent.
     const result = streamText({
       model: google(modelId),
 
       instructions: MONO_SPACE_AGENT_INSTRUCTIONS,
 
-      messages: parsed.value,
+      // Riwayat berasal dari database, bukan browser.
+      messages: conversation.messages,
 
       tools,
 
@@ -215,7 +246,7 @@ export async function POST(request: Request) {
 
       abortSignal: request.signal,
 
-      // Logging error dari provider
+      // Logging error provider.
       onError: ({ error }) => {
         const failure = getGeminiErrorResponse(error);
 
@@ -233,7 +264,7 @@ export async function POST(request: Request) {
         );
       },
 
-      // Logging setiap langkah agent
+      // Logging setiap langkah agent.
       onStepFinish: (event) => {
         console.info("MONO SPACE AI STEP:", {
           finishReason: event.finishReason,
@@ -244,18 +275,50 @@ export async function POST(request: Request) {
         });
       },
 
-      // Logging penyelesaian agent
-      onFinish: (event) => {
+      // Simpan jawaban assistant dari server.
+      // Callback ini dijalankan ketika proses streaming selesai.
+      onFinish: async (event) => {
         console.info("MONO SPACE AI FINISHED:", {
           finishReason: event.finishReason,
           steps: event.steps.length,
           textLength: event.text.length,
           usage: event.totalUsage,
         });
+
+        // Jangan simpan jawaban dari proses yang gagal.
+        if (
+          event.finishReason === "error" ||
+          !event.text.trim()
+        ) {
+          return;
+        }
+
+        try {
+          const saved = await saveAssistantMessage(
+            auth.user.id,
+            conversationId,
+            event.text,
+          );
+
+          if (!saved) {
+            console.error(
+              "MONO SPACE AI: assistant message not saved.",
+              { conversationId },
+            );
+          }
+        } catch (error) {
+          console.error(
+            "MONO SPACE AI: assistant persistence failed.",
+            {
+              conversationId,
+              error,
+            },
+          );
+        }
       },
     });
 
-    // 10. Mengubah stream menjadi text stream
+    // 10. Mengubah stream menjadi text stream.
     const stream = result.stream.pipeThrough(
       new TransformStream({
         transform(part, controller) {
@@ -278,17 +341,18 @@ export async function POST(request: Request) {
       }),
     );
 
-    // 11. Mengirim respons streaming ke frontend
+    // 11. Mengirim respons streaming ke frontend.
     return createTextStreamResponse({
       stream: toTextStream({ stream }),
 
       headers: {
         "Cache-Control": "no-cache, no-transform",
         "X-Accel-Buffering": "no",
+        "X-Conversation-Id": conversationId,
       },
     });
   } catch (error) {
-    // 12. Penanganan error utama
+    // 12. Penanganan error utama.
     const failure = getGeminiErrorResponse(error);
 
     console.error(

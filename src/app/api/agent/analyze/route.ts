@@ -5,6 +5,7 @@ import {
   rateLimitResponse,
 } from "@/lib/api-rate-limit";
 import { analyzeStockWithGemini } from "@/agents/gemini-stock-agent";
+import { StockRecommendationConflictError } from "@/agents/stock-monitor.agent";
 import {
   getGeminiErrorResponse,
   getSafeGeminiErrorMessage,
@@ -88,6 +89,14 @@ export async function POST(request: Request) {
       message: data.message ?? data.aiSummary,
     });
   } catch (error) {
+    if (error instanceof StockRecommendationConflictError) {
+      return errorResponse(
+        409,
+        "STOCK_CONFLICT",
+        error.message,
+      );
+    }
+
     const failure = getGeminiErrorResponse(error);
 
     console.error("POST /api/agent/analyze failed:", {
