@@ -77,6 +77,43 @@ type PurchaseRecord = Prisma.purchasesGetPayload<{
 export type PurchaseViewerRole = "OWNER" | "STAFF";
 
 const maxMoney = new Prisma.Decimal("999999999999.99");
+const maxQuantity = new Prisma.Decimal("999999999.999");
+
+function requireValidQuantity(value: number, label: string): Prisma.Decimal {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new RangeError(`${label} harus berupa angka yang valid`);
+  }
+  if (value <= 0) {
+    throw new RangeError(`${label} harus positif`);
+  }
+  const decimal = new Prisma.Decimal(value);
+  const scaled = decimal.toDecimalPlaces(3);
+  if (!scaled.equals(decimal)) {
+    throw new RangeError(`${label} maksimal 3 angka desimal`);
+  }
+  if (decimal.greaterThan(maxQuantity)) {
+    throw new RangeError(`${label} melebihi batas maksimum yang didukung`);
+  }
+  return decimal;
+}
+
+function requireValidUnitPrice(value: number, label: string): Prisma.Decimal {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new RangeError(`${label} harus berupa angka yang valid`);
+  }
+  if (value < 0) {
+    throw new RangeError(`${label} tidak boleh negatif`);
+  }
+  const decimal = new Prisma.Decimal(value);
+  const scaled = decimal.toDecimalPlaces(2);
+  if (!scaled.equals(decimal)) {
+    throw new RangeError(`${label} maksimal 2 angka desimal`);
+  }
+  if (decimal.greaterThan(maxMoney)) {
+    throw new RangeError(`${label} melebihi batas maksimum yang didukung`);
+  }
+  return decimal;
+}
 
 function serializePurchase(
   purchase: PurchaseRecord,
@@ -141,9 +178,13 @@ export async function createPurchase(
   userId: bigint,
 ) {
   const lines = input.items.map((item) => {
-    const quantity = new Prisma.Decimal(item.quantity);
-    const unitPrice = new Prisma.Decimal(item.unitPrice);
+    const quantity = requireValidQuantity(item.quantity, "quantity");
+    const unitPrice = requireValidUnitPrice(item.unitPrice, "unit_price");
     const lineTotal = quantity.mul(unitPrice).toDecimalPlaces(2);
+
+    if (lineTotal.greaterThan(maxMoney)) {
+      throw new RangeError("Line total melebihi batas yang didukung");
+    }
 
     return {
       ...item,
@@ -449,6 +490,30 @@ export async function reviewAgentPurchase(
   }
 
   return prisma.$transaction(async (database) => {
+    const lockedPurchases = await database.$queryRaw<
+      { id: bigint; status: string }[]
+    >`
+      SELECT id, status
+      FROM purchases
+      WHERE id = ${purchaseId}
+      FOR UPDATE
+    `;
+    const lockedPurchase = lockedPurchases[0];
+
+    if (!lockedPurchase) {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_NOT_FOUND",
+        "Rekomendasi pembelian tidak ditemukan",
+      );
+    }
+
+    if (lockedPurchase.status !== "PENDING_APPROVAL") {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_NOT_PENDING",
+        "Rekomendasi ini tidak lagi menunggu persetujuan",
+      );
+    }
+
     const pendingPurchase = await database.purchases.findUnique({
       where: { id: purchaseId },
       select: {
@@ -496,23 +561,6 @@ export async function reviewAgentPurchase(
         );
       }
 
-      const reserved = await database.purchases.updateMany({
-        where: {
-          id: purchaseId,
-          status: "PENDING_APPROVAL",
-        },
-        data: {
-          updated_at: reviewedAt,
-        },
-      });
-
-      if (reserved.count !== 1) {
-        throw new PurchaseServiceError(
-          "RECOMMENDATION_NOT_PENDING",
-          "Rekomendasi sudah diproses oleh permintaan lain",
-        );
-      }
-
       let subtotal = new Prisma.Decimal(0);
 
       for (const item of decision.items) {
@@ -525,11 +573,18 @@ export async function reviewAgentPurchase(
           );
         }
 
-        const quantity = new Prisma.Decimal(item.quantity);
+        const quantity = requireValidQuantity(
+          item.quantity,
+          `quantity item ${currentItem.id.toString()}`,
+        );
 
         const lineTotal = currentItem.unit_price
           .mul(quantity)
           .toDecimalPlaces(2);
+
+        if (lineTotal.greaterThan(maxMoney)) {
+          throw new RangeError("Line total melebihi batas yang didukung");
+        }
 
         subtotal = subtotal.plus(lineTotal);
 

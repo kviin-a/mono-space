@@ -216,7 +216,7 @@ export async function getStockRecommendationPreview() {
 
 export async function analyzeStockAndCreateRecommendations(
   userId: bigint,
-  expectedPreview?: StockRecommendationPreview,
+  expectedPreview: StockRecommendationPreview,
 ) {
   return prisma.$transaction(
     async (database) => {

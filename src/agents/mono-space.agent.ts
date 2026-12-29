@@ -113,6 +113,12 @@ export function createMonoSpaceAgentTools({
         "OWNER saja: buat rekomendasi pembelian berstatus menunggu persetujuan. Wajib menjalankan preview terlebih dahulu dan hanya jika preview memiliki rekomendasi. Tidak menyetujui, memesan, atau menerima pembelian.",
       inputSchema: z.object({}),
       execute: async () => {
+        if (!state.snapshotRead) {
+          throw new Error(
+            "Snapshot stok wajib dibaca sebelum membuat rekomendasi pembelian. Jalankan get_stock_snapshot terlebih dahulu.",
+          );
+        }
+
         if (!state.preview) {
           throw new Error(
             "Pratinjau rekomendasi wajib dibuat sebelum membuat rekomendasi pembelian.",
