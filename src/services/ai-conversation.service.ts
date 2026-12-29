@@ -120,28 +120,12 @@ export async function prepareConversation(
       },
     });
 
+    // Ambil pesan terbaru sampai batas karakter tercapai.
+    // Data dari database masih dalam urutan terbaru ke terlama.
     const messages: StoredChatMessage[] = [];
     let totalCharacters = 0;
+
     for (const item of storedMessages) {
-    if (
-        totalCharacters + item.content.length >
-        MAX_HISTORY_CHARACTERS
-    ) {
-        break;
-    }
-
-    messages.push({
-        role: item.role === "USER" ? "user" : "assistant",
-        content: item.content,
-    });
-
-    totalCharacters += item.content.length;
-    }
-
-    // Gemini menerima riwayat dari terlama ke terbaru.
-    messages.reverse();
-    // Urutkan kembali dari pesan terlama.
-    for (const item of storedMessages.reverse()) {
       if (
         totalCharacters + item.content.length >
         MAX_HISTORY_CHARACTERS
@@ -156,6 +140,9 @@ export async function prepareConversation(
 
       totalCharacters += item.content.length;
     }
+
+    // Gemini menerima riwayat dari terlama ke terbaru.
+    messages.reverse();
 
     return {
       conversationId: conversationIdBigInt.toString(),
@@ -213,4 +200,103 @@ export async function saveAssistantMessage(
 
     return true;
   });
+}
+/**
+ * Mengambil daftar percakapan milik user.
+ */
+export async function getUserConversations(userId: bigint) {
+  const conversations = await prisma.ai_conversations.findMany({
+    where: {
+      user_id: userId,
+    },
+    orderBy: [
+      { updated_at: "desc" },
+      { id: "desc" },
+    ],
+    take: 50,
+    select: {
+      id: true,
+      title: true,
+      created_at: true,
+      updated_at: true,
+      _count: {
+        select: {
+          ai_messages: true,
+        },
+      },
+    },
+  });
+
+  return conversations.map((conversation) => ({
+    id: conversation.id.toString(),
+    title: conversation.title ?? "Percakapan baru",
+    createdAt: conversation.created_at.toISOString(),
+    updatedAt: conversation.updated_at.toISOString(),
+    messageCount: conversation._count.ai_messages,
+  }));
+}
+
+/**
+ * Mengambil detail percakapan beserta pesan.
+ * Kepemilikan selalu diperiksa berdasarkan userId.
+ */
+export async function getUserConversationDetail(
+  userId: bigint,
+  conversationId: string,
+) {
+  const parsedId = parseConversationId(conversationId);
+
+  if (parsedId === null) {
+    return null;
+  }
+
+  const conversation = await prisma.ai_conversations.findFirst({
+    where: {
+      id: parsedId,
+      user_id: userId,
+    },
+    select: {
+      id: true,
+      title: true,
+      created_at: true,
+      updated_at: true,
+      ai_messages: {
+        where: {
+          role: {
+            in: ["USER", "ASSISTANT"],
+          },
+        },
+        orderBy: [
+          { created_at: "desc" },
+          { id: "desc" },
+        ],
+        take: 100,
+        select: {
+          id: true,
+          role: true,
+          content: true,
+          created_at: true,
+        },
+      },
+    },
+  });
+
+  if (!conversation) {
+    return null;
+  }
+
+  return {
+    id: conversation.id.toString(),
+    title: conversation.title ?? "Percakapan baru",
+    createdAt: conversation.created_at.toISOString(),
+    updatedAt: conversation.updated_at.toISOString(),
+    messages: conversation.ai_messages
+      .reverse()
+      .map((message) => ({
+        id: message.id.toString(),
+        role: message.role === "USER" ? "user" : "assistant",
+        content: message.content,
+        createdAt: message.created_at.toISOString(),
+      })),
+  };
 }
