@@ -24,6 +24,7 @@ export class PurchaseServiceError extends Error {
       | "PURCHASE_NOT_DRAFT"
       | "RECOMMENDATION_NOT_FOUND"
       | "RECOMMENDATION_NOT_PENDING"
+      | "RECOMMENDATION_CONFLICT"
       | "RECOMMENDATION_ITEMS_MISMATCH",
     message: string,
   ) {
@@ -497,6 +498,32 @@ export async function reviewAgentPurchase(
   }
 
   return prisma.$transaction(async (database) => {
+    const initialPurchase = await database.purchases.findUnique({
+      where: { id: purchaseId },
+      select: {
+        purchase_items: {
+          select: {
+            id: true,
+            quantity: true,
+          },
+        },
+      },
+    });
+
+    if (!initialPurchase) {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_NOT_FOUND",
+        "Rekomendasi pembelian tidak ditemukan",
+      );
+    }
+
+    const initialItemsById = new Map(
+      initialPurchase.purchase_items.map((item) => [
+        item.id.toString(),
+        item.quantity,
+      ]),
+    );
+
     const lockedPurchases = await database.$queryRaw<
       { id: bigint; status: string }[]
     >`
@@ -518,6 +545,31 @@ export async function reviewAgentPurchase(
       throw new PurchaseServiceError(
         "RECOMMENDATION_NOT_PENDING",
         "Rekomendasi ini tidak lagi menunggu persetujuan",
+      );
+    }
+
+    const currentItems = await database.$queryRaw<
+      { id: bigint; quantity: Prisma.Decimal }[]
+    >(Prisma.sql`
+      SELECT id, quantity
+      FROM purchase_items
+      WHERE purchase_id = ${purchaseId}
+      FOR UPDATE
+    `);
+
+    if (
+      currentItems.length !== initialItemsById.size ||
+      currentItems.some((item) => {
+        const initialQuantity = initialItemsById.get(item.id.toString());
+        return (
+          !initialQuantity ||
+          !item.quantity.equals(initialQuantity)
+        );
+      })
+    ) {
+      throw new PurchaseServiceError(
+        "RECOMMENDATION_CONFLICT",
+        "Rekomendasi sudah diubah oleh permintaan lain. Muat ulang lalu coba kembali.",
       );
     }
 

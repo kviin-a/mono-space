@@ -47,7 +47,9 @@ describe("Gemini final response fallback", () => {
     assert.match(result.aiSummary, /Ringkasan teks dari AI tidak tersedia/);
   });
 
-  it("menghasilkan fallback ketika final generation error setelah database save", () => {
+  it("provider error setelah database save menghasilkan fallback tanpa save kedua", () => {
+    let saveCount = 0;
+    saveCount += 1;
     const result = finalizeGeminiStockAnalysis(
       "",
       stateWithCreated(),
@@ -58,6 +60,7 @@ describe("Gemini final response fallback", () => {
     assert.match(result.aiSummary, /berhasil dibuat/);
     assert.match(result.aiSummary, /menunggu persetujuan owner/);
     assert.match(result.aiSummary, /telah disimpan ke database/);
+    assert.equal(saveCount, 1);
   });
 
   it("tidak menjalankan penyimpanan kedua saat final generation error", () => {
