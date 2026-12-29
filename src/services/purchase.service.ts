@@ -1,4 +1,7 @@
-
+import {
+  getStockRecommendationPreview,
+  retrySerializableTransaction,
+} from "@/agents/stock-monitor.agent";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
@@ -25,7 +28,8 @@ export class PurchaseServiceError extends Error {
       | "RECOMMENDATION_NOT_FOUND"
       | "RECOMMENDATION_NOT_PENDING"
       | "RECOMMENDATION_CONFLICT"
-      | "RECOMMENDATION_ITEMS_MISMATCH",
+      | "RECOMMENDATION_ITEMS_MISMATCH"
+      | "RESTOCK_PREVIEW_OUTDATED",
     message: string,
   ) {
     super(message);
@@ -301,6 +305,7 @@ export type CreateRestockDraftsInput = {
   }[];
 };
 
+
 export async function createRestockDrafts(
   input: CreateRestockDraftsInput,
   role: PurchaseViewerRole,
@@ -320,7 +325,9 @@ export async function createRestockDrafts(
     const id = item.ingredientId.toString();
 
     if (seenIds.has(id)) {
-      throw new RangeError("Bahan yang sama tidak boleh dipilih dua kali");
+      throw new RangeError(
+        "Bahan yang sama tidak boleh dipilih dua kali",
+      );
     }
 
     seenIds.add(id);
@@ -331,164 +338,210 @@ export async function createRestockDrafts(
     };
   });
 
-  return prisma.$transaction(async (database) => {
-    const ingredients = await database.ingredients.findMany({
-      where: {
-        id: {
-          in: requestedItems.map((item) => item.ingredientId),
-        },
-      },
-      select: {
-        id: true,
-        sku: true,
-        name: true,
-        is_active: true,
-        purchase_price: true,
-        default_supplier_id: true,
-        suppliers: {
-          select: {
-            id: true,
-            name: true,
-            is_active: true,
-          },
-        },
-      },
-    });
+  const createInTransaction = () =>
+    prisma.$transaction(
+      async (database) => {
+        // Kunci semua bahan berdasarkan urutan ID yang konsisten.
+        const sortedIngredientIds = requestedItems
+          .map((item) => item.ingredientId)
+          .sort((left, right) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          );
 
-    const ingredientById = new Map(
-      ingredients.map((ingredient) => [
-        ingredient.id.toString(),
-        ingredient,
-      ]),
+        const lockedIngredients = await database.$queryRaw<
+          { id: bigint }[]
+        >(Prisma.sql`
+          SELECT id
+          FROM ingredients
+          WHERE id IN (${Prisma.join(sortedIngredientIds)})
+          ORDER BY id
+          FOR UPDATE
+        `);
+
+        if (lockedIngredients.length !== requestedItems.length) {
+          throw new PurchaseServiceError(
+            "INGREDIENT_NOT_FOUND",
+            "Salah satu bahan tidak ditemukan",
+          );
+        }
+
+        // Hitung ulang preview menggunakan transaksi yang sama.
+        const preview = await getStockRecommendationPreview(database);
+
+        const recommendedByIngredient = new Map<
+          string,
+          {
+            supplierId: bigint;
+            supplierName: string;
+            quantity: Prisma.Decimal;
+            unitPrice: Prisma.Decimal;
+            lineTotal: Prisma.Decimal;
+          }
+        >();
+
+        for (const group of preview.recommendations) {
+          for (const item of group.items) {
+            recommendedByIngredient.set(item.ingredientId, {
+              supplierId: BigInt(group.supplier.id),
+              supplierName: group.supplier.name,
+              quantity: new Prisma.Decimal(item.quantity),
+              unitPrice: new Prisma.Decimal(item.unitPrice),
+              lineTotal: new Prisma.Decimal(item.lineTotal),
+            });
+          }
+        }
+
+        // Pastikan semua pilihan masih memenuhi rekomendasi terbaru.
+        for (const requested of requestedItems) {
+          const recommendation = recommendedByIngredient.get(
+            requested.ingredientId.toString(),
+          );
+
+          if (
+            !recommendation ||
+            !recommendation.quantity.equals(requested.quantity)
+          ) {
+            throw new PurchaseServiceError(
+              "RESTOCK_PREVIEW_OUTDATED",
+              "Rekomendasi restock sudah berubah atau bahan sudah memiliki pembelian terbuka. Muat ulang rekomendasi AI.",
+            );
+          }
+        }
+
+        // Kelompokkan pilihan berdasarkan supplier.
+        const grouped = new Map<
+          bigint,
+          {
+            supplierName: string;
+            items: {
+              ingredientId: bigint;
+              quantity: Prisma.Decimal;
+              unitPrice: Prisma.Decimal;
+              lineTotal: Prisma.Decimal;
+            }[];
+            subtotal: Prisma.Decimal;
+          }
+        >();
+
+        for (const requested of requestedItems) {
+          const recommendation = recommendedByIngredient.get(
+            requested.ingredientId.toString(),
+          );
+
+          if (!recommendation) {
+            throw new PurchaseServiceError(
+              "RESTOCK_PREVIEW_OUTDATED",
+              "Rekomendasi restock sudah tidak tersedia",
+            );
+          }
+
+          const unitPrice = recommendation.unitPrice;
+          const rawLineTotal = requested.quantity.mul(unitPrice);
+          const lineTotal = rawLineTotal.toDecimalPlaces(2);
+
+          if (
+            !rawLineTotal.equals(lineTotal) ||
+            !lineTotal.equals(recommendation.lineTotal)
+          ) {
+            throw new PurchaseServiceError(
+              "RESTOCK_PREVIEW_OUTDATED",
+              "Harga atau total rekomendasi berubah. Muat ulang preview AI.",
+            );
+          }
+
+          if (
+            unitPrice.lessThanOrEqualTo(0) ||
+            unitPrice.greaterThan(maxMoney) ||
+            lineTotal.greaterThan(maxMoney)
+          ) {
+            throw new RangeError(
+              "Harga atau total pembelian tidak valid",
+            );
+          }
+
+          const currentGroup = grouped.get(
+            recommendation.supplierId,
+          ) ?? {
+            supplierName: recommendation.supplierName,
+            items: [],
+            subtotal: new Prisma.Decimal(0),
+          };
+
+          currentGroup.items.push({
+            ingredientId: requested.ingredientId,
+            quantity: requested.quantity,
+            unitPrice,
+            lineTotal,
+          });
+
+          currentGroup.subtotal =
+            currentGroup.subtotal.plus(lineTotal);
+
+          if (currentGroup.subtotal.greaterThan(maxMoney)) {
+            throw new RangeError(
+              "Total pembelian melebihi batas nilai yang didukung",
+            );
+          }
+
+          grouped.set(recommendation.supplierId, currentGroup);
+        }
+
+        // Buat DRAFT tanpa mengubah inventory.
+        const createdPurchases = [];
+
+        for (const [supplierId, group] of grouped) {
+          const purchase = await database.purchases.create({
+            data: {
+              supplier_id: supplierId,
+              status: "DRAFT",
+              subtotal: group.subtotal,
+              notes:
+                "Dibuat dari pilihan rekomendasi restock AI.",
+              created_by: userId,
+              purchase_items: {
+                create: group.items.map((item) => ({
+                  ingredient_id: item.ingredientId,
+                  quantity: item.quantity,
+                  unit_price: item.unitPrice,
+                  line_total: item.lineTotal,
+                })),
+              },
+            },
+            select: {
+              id: true,
+            },
+          });
+
+          const createdPurchase =
+            await database.purchases.findUnique({
+              where: {
+                id: purchase.id,
+              },
+              select: purchaseSelect,
+            });
+
+          if (!createdPurchase) {
+            throw new Error(
+              "Purchase DRAFT gagal dimuat setelah dibuat",
+            );
+          }
+
+          createdPurchases.push(
+            serializePurchase(createdPurchase, role),
+          );
+        }
+
+        return createdPurchases;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
     );
 
-    const grouped = new Map<
-      bigint,
-      {
-        items: {
-          ingredientId: bigint;
-          quantity: Prisma.Decimal;
-          unitPrice: Prisma.Decimal;
-          lineTotal: Prisma.Decimal;
-        }[];
-        subtotal: Prisma.Decimal;
-      }
-    >();
-
-    for (const requested of requestedItems) {
-      const ingredient = ingredientById.get(
-        requested.ingredientId.toString(),
-      );
-
-      if (!ingredient) {
-        throw new PurchaseServiceError(
-          "INGREDIENT_NOT_FOUND",
-          "Salah satu bahan tidak ditemukan",
-        );
-      }
-
-      if (!ingredient.is_active) {
-        throw new PurchaseServiceError(
-          "INGREDIENT_INACTIVE",
-          `Bahan "${ingredient.name}" tidak aktif`,
-        );
-      }
-
-      const supplierId = ingredient.default_supplier_id;
-      const supplier = ingredient.suppliers;
-
-      if (
-        !supplierId ||
-        !supplier ||
-        !supplier.is_active ||
-        supplier.id !== supplierId
-      ) {
-        throw new PurchaseServiceError(
-          "SUPPLIER_NOT_FOUND",
-          `Supplier default bahan "${ingredient.name}" tidak tersedia atau tidak aktif`,
-        );
-      }
-
-      const unitPrice = requireValidUnitPrice(
-        Number(ingredient.purchase_price),
-        `purchase_price ${ingredient.sku}`,
-      );
-
-      const rawLineTotal = requested.quantity.mul(unitPrice);
-      const lineTotal = rawLineTotal.toDecimalPlaces(2);
-
-      if (!rawLineTotal.equals(lineTotal)) {
-        throw new RangeError(
-          `Total pembelian bahan "${ingredient.name}" tidak valid`,
-        );
-      }
-
-      const currentGroup = grouped.get(supplierId) ?? {
-        items: [],
-        subtotal: new Prisma.Decimal(0),
-      };
-
-      currentGroup.items.push({
-        ingredientId: ingredient.id,
-        quantity: requested.quantity,
-        unitPrice,
-        lineTotal,
-      });
-
-      currentGroup.subtotal = currentGroup.subtotal.plus(lineTotal);
-
-      if (currentGroup.subtotal.greaterThan(maxMoney)) {
-        throw new RangeError(
-          "Total pembelian melebihi batas nilai yang didukung",
-        );
-      }
-
-      grouped.set(supplierId, currentGroup);
-    }
-
-    const createdPurchases = [];
-
-    for (const [supplierId, group] of grouped) {
-      const purchase = await database.purchases.create({
-        data: {
-          supplier_id: supplierId,
-          status: "DRAFT",
-          subtotal: group.subtotal,
-          notes: "Dibuat dari pilihan rekomendasi restock AI.",
-          created_by: userId,
-          purchase_items: {
-            create: group.items.map((item) => ({
-              ingredient_id: item.ingredientId,
-              quantity: item.quantity,
-              unit_price: item.unitPrice,
-              line_total: item.lineTotal,
-            })),
-          },
-        },
-        select: {
-          id: true,
-        },
-      });
-
-      const createdPurchase = await database.purchases.findUnique({
-        where: {
-          id: purchase.id,
-        },
-        select: purchaseSelect,
-      });
-
-      if (!createdPurchase) {
-        throw new Error("Purchase DRAFT gagal dimuat setelah dibuat");
-      }
-
-      createdPurchases.push(
-        serializePurchase(createdPurchase, role),
-      );
-    }
-
-    return createdPurchases;
-  });
+  return retrySerializableTransaction(createInTransaction);
 }
+
+
 export async function receivePurchase(
   purchaseId: bigint,
   role: PurchaseViewerRole,
