@@ -28,7 +28,9 @@ function groupOpenPurchaseItems(
 }
 
 // Rata-rata pemakaian 14 hari, window sama dengan dashboard.
-async function getDailyUsage(database: Prisma.TransactionClient) {
+type StockDatabase = Prisma.TransactionClient | typeof prisma;
+
+async function getDailyUsage(database: StockDatabase) {
   const { usageStart, tomorrowStart } = getDashboardTimeWindows(new Date());
   const rows = await database.stock_movements.groupBy({
     by: ["ingredient_id"],
@@ -166,7 +168,8 @@ export async function getStockSnapshot() {
   };
 }
 
-export async function getStockRecommendationPreview() {
+export async function getStockRecommendationPreview(
+  database: StockDatabase = prisma,) {
   const ingredients = await prisma.ingredients.findMany({
     where: {
       is_active: true,
