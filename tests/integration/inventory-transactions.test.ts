@@ -6,6 +6,10 @@ import {
   createTransaction,
   TransactionServiceError,
 } from "@/services/transaction.service";
+import {
+  adjustStock,
+  InventoryServiceError,
+} from "@/services/inventory.service";
 
 const suffix = randomUUID().replace(/-/g, "");
 let userId: bigint;
@@ -271,5 +275,175 @@ it("rejects reuse of an idempotency key with different request data", async () =
     (error: unknown) =>
       error instanceof TransactionServiceError &&
       error.code === "IDEMPOTENCY_KEY_REUSED",
+  );
+});
+
+it("Stock Adjustment: OWNER dapat menambah stok dan mencatat movement", async () => {
+  await setStock("5.000");
+
+  const result = await adjustStock(
+    {
+      ingredientId,
+      movementType: "ADJUSTMENT_IN",
+      quantity: 2.5,
+      notes: "Integration test stock in",
+    },
+    "OWNER",
+    userId,
+  );
+
+  assert.equal(Number(result.inventory.previousQuantity), 5);
+  assert.equal(Number(result.inventory.currentQuantity), 7.5);
+  assert.equal(result.movement.movementType, "ADJUSTMENT_IN");
+  assert.equal(Number(result.movement.quantity), 2.5);
+
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+
+  assert.equal(inventory.quantity.toFixed(3), "7.500");
+
+  const movement = await prisma.stock_movements.findFirstOrThrow({
+    where: {
+      ingredient_id: ingredientId,
+      reference_type: "MANUAL_ADJUSTMENT",
+    },
+    orderBy: { id: "desc" },
+  });
+
+  assert.equal(movement.created_by, userId);
+  assert.equal(movement.notes, "Integration test stock in");
+});
+
+it("Stock Adjustment: OWNER dapat mengurangi stok", async () => {
+  await setStock("5.000");
+
+  const result = await adjustStock(
+    {
+      ingredientId,
+      movementType: "ADJUSTMENT_OUT",
+      quantity: 2,
+      notes: "Integration test stock out",
+    },
+    "OWNER",
+    userId,
+  );
+
+  assert.equal(Number(result.inventory.currentQuantity), 3);
+
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+
+  assert.equal(inventory.quantity.toFixed(3), "3.000");
+});
+
+it("Stock Adjustment: STAFF ditolak tanpa mengubah stok", async () => {
+  await setStock("5.000");
+
+  const beforeMovements = await prisma.stock_movements.count({
+    where: { ingredient_id: ingredientId },
+  });
+
+  await assert.rejects(
+    adjustStock(
+      {
+        ingredientId,
+        movementType: "ADJUSTMENT_IN",
+        quantity: 2,
+        notes: "STAFF adjustment attempt",
+      },
+      "STAFF",
+      userId,
+    ),
+    (error: unknown) =>
+      error instanceof InventoryServiceError &&
+      error.code === "FORBIDDEN",
+  );
+
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+
+  assert.equal(inventory.quantity.toFixed(3), "5.000");
+
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: { ingredient_id: ingredientId },
+    }),
+    beforeMovements,
+  );
+});
+
+it("Stock Adjustment: menolak pengurangan melebihi stok tersedia", async () => {
+  await setStock("1.000");
+
+  const beforeMovements = await prisma.stock_movements.count({
+    where: { ingredient_id: ingredientId },
+  });
+
+  await assert.rejects(
+    adjustStock(
+      {
+        ingredientId,
+        movementType: "ADJUSTMENT_OUT",
+        quantity: 2,
+        notes: "Insufficient stock test",
+      },
+      "OWNER",
+      userId,
+    ),
+    (error: unknown) =>
+      error instanceof InventoryServiceError &&
+      error.code === "INSUFFICIENT_STOCK",
+  );
+
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+
+  assert.equal(inventory.quantity.toFixed(3), "1.000");
+
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: { ingredient_id: ingredientId },
+    }),
+    beforeMovements,
+  );
+});
+
+it("Stock Adjustment: rollback inventory jika pencatatan movement gagal", async () => {
+  await setStock("5.000");
+
+  const beforeMovements = await prisma.stock_movements.count({
+    where: { ingredient_id: ingredientId },
+  });
+
+  // ID user ini sengaja tidak tersedia di database.
+  // Foreign key stock_movements.created_by harus menolak insert.
+  await assert.rejects(
+    adjustStock(
+      {
+        ingredientId,
+        movementType: "ADJUSTMENT_IN",
+        quantity: 3,
+        notes: "Rollback consistency test",
+      },
+      "OWNER",
+      BigInt("18446744073709551614"),
+    ),
+  );
+
+  const inventory = await prisma.inventory.findUniqueOrThrow({
+    where: { ingredient_id: ingredientId },
+  });
+
+  assert.equal(inventory.quantity.toFixed(3), "5.000");
+
+  assert.equal(
+    await prisma.stock_movements.count({
+      where: { ingredient_id: ingredientId },
+    }),
+    beforeMovements,
   );
 });
