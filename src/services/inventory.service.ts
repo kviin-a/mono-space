@@ -209,10 +209,27 @@ export async function listStockMovements(
   ingredientId: bigint,
   limit = 50,
 ) {
+  const ingredient = await prisma.ingredients.findUnique({
+    where: { id: ingredientId },
+    select: { id: true },
+  });
+
+  if (!ingredient) {
+    throw new InventoryServiceError(
+      "INGREDIENT_NOT_FOUND",
+      "Bahan tidak ditemukan",
+    );
+  }
+
+  // Batasi hasil agar pemanggil service tidak bisa meminta data berlebihan.
+  const safeLimit = Number.isSafeInteger(limit)
+    ? Math.min(Math.max(limit, 1), 100)
+    : 50;
+
   const movements = await prisma.stock_movements.findMany({
     where: { ingredient_id: ingredientId },
     orderBy: [{ created_at: "desc" }, { id: "desc" }],
-    take: limit,
+    take: safeLimit,
     select: {
       id: true,
       movement_type: true,
