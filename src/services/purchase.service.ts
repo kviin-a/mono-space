@@ -233,23 +233,35 @@ export async function createPurchase(
 
     const ingredientIds = [
       ...new Set(lines.map((item) => item.ingredientId)),
-    ];
+    ].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
 
-    const ingredients = await database.ingredients.findMany({
-      where: { id: { in: ingredientIds } },
-      select: {
-        id: true,
-        name: true,
-        is_active: true,
-      },
-    });
+    const ingredients = await database.$queryRaw<
+      {
+        id: bigint;
+        name: string;
+        is_active: boolean;
+      }[]
+    >(Prisma.sql`
+      SELECT id, name, is_active
+      FROM ingredients
+      WHERE id IN (${Prisma.join(ingredientIds)})
+      ORDER BY id
+      FOR UPDATE
+    `);
 
     const ingredientsById = new Map(
-      ingredients.map((ingredient) => [ingredient.id, ingredient]),
+      ingredients.map((ingredient) => [
+        ingredient.id.toString(),
+        ingredient,
+      ]),
     );
 
     for (const ingredientId of ingredientIds) {
-      const ingredient = ingredientsById.get(ingredientId);
+      const ingredient = ingredientsById.get(
+        ingredientId.toString(),
+      );
 
       if (!ingredient) {
         throw new PurchaseServiceError(
