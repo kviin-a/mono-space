@@ -182,6 +182,14 @@ export async function createPurchase(
   role: PurchaseViewerRole,
   userId: bigint,
 ) {
+  // Validasi jumlah item pembelian
+  if (input.items.length === 0) {
+    throw new RangeError("Pilih minimal satu bahan untuk pembelian");
+  }
+
+  if (input.items.length > 100) {
+    throw new RangeError("Maksimal 100 bahan per pembelian");
+  }
   const lines = input.items.map((item) => {
     const quantity = requireValidQuantity(item.quantity, "quantity");
     const unitPrice = requireValidUnitPrice(item.unitPrice, "unit_price");
