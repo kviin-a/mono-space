@@ -478,7 +478,7 @@ it("keeps agent analyze OWNER-only and chat available to OWNER/STAFF", async () 
       method: "POST",
       headers: { ...headers(cookie), "Content-Type": "application/json" },
       body: JSON.stringify({
-        messages: [{ role: "user", content: "Halo" }],
+        message: "Halo",
       }),
     });
     assert.equal(chat.status, 503);
