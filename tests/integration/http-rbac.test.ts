@@ -212,6 +212,13 @@ after(async () => {
       },
     },
   });
+  const testUsers = await prisma.users.findMany({
+    where: { email: { in: [ownerEmail, staffEmail] } },
+    select: { id: true },
+  });
+  await prisma.agent_runs.deleteMany({
+    where: { user_id: { in: testUsers.map((user) => user.id) } },
+  });
   await prisma.users.deleteMany({
     where: { email: { in: [ownerEmail, staffEmail] } },
   });
@@ -485,6 +492,68 @@ it("keeps agent analyze OWNER-only and chat available to OWNER/STAFF", async () 
     const chatBody = await chat.json();
     assert.equal(chatBody.error.code, "AI_NOT_CONFIGURED");
   }
+
+  const failedChatRuns = await prisma.agent_runs.findMany({
+    where: {
+      request_text: "Halo",
+      execution_type: "CHAT",
+      status: "FAILED",
+      error_code: "AI_NOT_CONFIGURED",
+    },
+    select: { model_id: true },
+  });
+  assert.equal(failedChatRuns.length, 2);
+  assert.ok(failedChatRuns.every((run) =>
+    run.model_id === "gemini-test-fast",
+  ));
+});
+
+it("creates and completes FAST_PATH runs for stock snapshot and restock preview", async () => {
+  const stockMessage = "Stok apa yang menipis?";
+  const stockResponse = await fetch(`${baseUrl}/api/agent/chat`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({ message: stockMessage }),
+  });
+  assert.equal(stockResponse.status, 200);
+  const stockRun = await prisma.agent_runs.findFirstOrThrow({
+    where: {
+      request_text: stockMessage,
+      execution_type: "FAST_PATH",
+      status: "SUCCESS",
+    },
+    select: {
+      conversation_id: true,
+      model_id: true,
+      summary: true,
+    },
+  });
+  assert.ok(stockRun.conversation_id);
+  assert.equal(stockRun.model_id, null);
+  assert.ok(stockRun.summary?.length);
+
+  const restockMessage = "Buat preview rekomendasi restock";
+  const restockResponse = await fetch(`${baseUrl}/api/agent/chat`, {
+    method: "POST",
+    headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+    body: JSON.stringify({ message: restockMessage }),
+  });
+  assert.equal(restockResponse.status, 200);
+  const restockRun = await prisma.agent_runs.findFirstOrThrow({
+    where: {
+      request_text: restockMessage,
+      execution_type: "FAST_PATH",
+      status: "SUCCESS",
+    },
+    select: {
+      conversation_id: true,
+      model_id: true,
+      summary: true,
+    },
+  });
+  assert.ok(restockRun.conversation_id);
+  assert.equal(restockRun.model_id, null);
+  assert.ok(restockRun.summary?.length);
 });
 
 it("allows STAFF to view recommendations but blocks mutations", async () => {

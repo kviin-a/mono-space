@@ -30,6 +30,7 @@ const env: NodeJS.ProcessEnv = {
   APP_ORIGIN: baseUrl,
   NEXT_DIST_DIR: ".next-http-rbac",
   GOOGLE_GENERATIVE_AI_API_KEY: "",
+  GEMINI_MODEL_FAST: "gemini-test-fast",
   TRUSTED_PROXY_SHARED_SECRET: "mono-space-http-rbac-test-secret",
 };
 

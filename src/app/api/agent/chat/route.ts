@@ -35,6 +35,11 @@ import {
   prepareConversation,
   saveAssistantMessage,
 } from "@/services/ai-conversation.service";
+import {
+  createAgentRun,
+  failOpenAgentPersistence,
+} from "@/services/agent-run.service";
+import { createRunFinishGuard } from "./lifecycle";
 import { parseChatRequest } from "./validation";
 
 function errorResponse(
@@ -52,6 +57,19 @@ function errorResponse(
     },
     { status },
   );
+}
+
+function selectModel(task: string): string {
+  const complexTasks = [
+    "sales-analysis",
+    "stock-analysis",
+    "purchase-recommendation",
+    "restock-preview",
+  ];
+
+  return complexTasks.includes(task)
+    ? process.env.GEMINI_MODEL_SMART!
+    : process.env.GEMINI_MODEL_FAST!;
 }
 
 export async function POST(request: Request) {
@@ -164,6 +182,19 @@ export async function POST(request: Request) {
   // 6. Jalur cepat untuk pertanyaan kondisi stok.
   // Tidak membutuhkan Gemini, tetapi hasil tetap disimpan.
   if (task === "stock-snapshot") {
+    const run = await failOpenAgentPersistence(
+      () =>
+        createAgentRun({
+          userId: auth.user.id,
+          conversationId: BigInt(conversationId),
+          executionType: "FAST_PATH",
+          requestText: lastUserMessage,
+          modelId: null,
+        }),
+      "Agent Run create persistence failed",
+    );
+    const finishRun = createRunFinishGuard(run?.id ?? null);
+
     try {
       const snapshot = await getStockSnapshot();
       const answer = formatStockSnapshot(snapshot);
@@ -180,12 +211,24 @@ export async function POST(request: Request) {
           { conversationId },
         );
 
+        await finishRun({
+          status: "FAILED",
+          errorCode: "ASSISTANT_STORAGE_FAILED",
+          errorMessage:
+            "Jawaban berhasil dibuat tetapi gagal disimpan.",
+        });
+
         return errorResponse(
           500,
           "ASSISTANT_STORAGE_FAILED",
           "Jawaban berhasil dibuat tetapi gagal disimpan.",
         );
       }
+
+      await finishRun({
+        status: "SUCCESS",
+        summary: answer,
+      });
 
       return new Response(answer, {
         status: 200,
@@ -202,6 +245,15 @@ export async function POST(request: Request) {
         error,
       );
 
+      await finishRun({
+        status: "FAILED",
+        errorCode: "STOCK_SNAPSHOT_FAILED",
+        errorMessage:
+          error instanceof Error
+            ? error.message
+            : "Gagal mengambil atau menyimpan data stok.",
+      });
+
       return errorResponse(
         500,
         "STOCK_SNAPSHOT_FAILED",
@@ -215,6 +267,19 @@ export async function POST(request: Request) {
   // Tidak membuat purchase atau mengubah stok.
 
   if (task === "restock-preview") {
+    const run = await failOpenAgentPersistence(
+      () =>
+        createAgentRun({
+          userId: auth.user.id,
+          conversationId: BigInt(conversationId),
+          executionType: "FAST_PATH",
+          requestText: lastUserMessage,
+          modelId: null,
+        }),
+      "Agent Run create persistence failed",
+    );
+    const finishRun = createRunFinishGuard(run?.id ?? null);
+
     try {
       const preview = await getStockRecommendationPreview();
 
@@ -235,12 +300,24 @@ export async function POST(request: Request) {
           { conversationId },
         );
 
+        await finishRun({
+          status: "FAILED",
+          errorCode: "ASSISTANT_STORAGE_FAILED",
+          errorMessage:
+            "Preview berhasil dibuat tetapi gagal disimpan.",
+        });
+
         return errorResponse(
           500,
           "ASSISTANT_STORAGE_FAILED",
           "Preview berhasil dibuat tetapi gagal disimpan.",
         );
       }
+
+      await finishRun({
+        status: "SUCCESS",
+        summary: answer,
+      });
 
       return new Response(answer, {
         status: 200,
@@ -256,6 +333,15 @@ export async function POST(request: Request) {
         error,
       );
 
+      await finishRun({
+        status: "FAILED",
+        errorCode: "RESTOCK_PREVIEW_FAILED",
+        errorMessage:
+          error instanceof Error
+            ? error.message
+            : "Gagal membuat preview rekomendasi restock.",
+      });
+
       return errorResponse(
         500,
         "RESTOCK_PREVIEW_FAILED",
@@ -264,9 +350,28 @@ export async function POST(request: Request) {
     }
   }
 
+  const modelId = selectModel(task);
+  const run = await failOpenAgentPersistence(
+    () =>
+      createAgentRun({
+        userId: auth.user.id,
+        conversationId: BigInt(conversationId),
+        executionType: "CHAT",
+        requestText: lastUserMessage,
+        modelId,
+      }),
+    "Agent Run create persistence failed",
+  );
+  const finishRun = createRunFinishGuard(run?.id ?? null);
 
   // 7. Validasi konfigurasi Gemini.
   if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
+    await finishRun({
+      status: "FAILED",
+      errorCode: "AI_NOT_CONFIGURED",
+      errorMessage: "Konfigurasi Gemini belum tersedia di server",
+    });
+
     return errorResponse(
       503,
       "AI_NOT_CONFIGURED",
@@ -274,21 +379,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // 8. Pemilihan model Gemini berdasarkan jenis tugas.
-  function selectModel(task: string): string {
-    const complexTasks = [
-      "sales-analysis",
-      "stock-analysis",
-      "purchase-recommendation",
-      "restock-preview",
-    ];
-
-    return complexTasks.includes(task)
-      ? process.env.GEMINI_MODEL_SMART!
-      : process.env.GEMINI_MODEL_FAST!;
-  }
-  const modelId = selectModel(task);
-  
   // Hak akses tool ditentukan berdasarkan role server.
   const { tools } = createMonoSpaceAgentTools({
     userId: auth.user.id,
@@ -332,6 +422,12 @@ export async function POST(request: Request) {
             status: failure.status,
           },
         );
+
+        void finishRun({
+          status: "FAILED",
+          errorCode: failure.code,
+          errorMessage: failure.message,
+        });
       },
 
       // Logging setiap langkah agent.
@@ -360,6 +456,17 @@ export async function POST(request: Request) {
           event.finishReason === "error" ||
           !event.text.trim()
         ) {
+          await finishRun({
+            status: "FAILED",
+            errorCode:
+              event.finishReason === "error"
+                ? "AI_STREAM_ERROR"
+                : "EMPTY_RESPONSE",
+            errorMessage:
+              event.finishReason === "error"
+                ? "Gemini gagal menyelesaikan stream"
+                : "Gemini mengembalikan jawaban kosong",
+          });
           return;
         }
 
@@ -385,6 +492,19 @@ export async function POST(request: Request) {
             },
           );
         }
+
+        await finishRun({
+          status: "SUCCESS",
+          summary: event.text,
+        });
+      },
+
+      onAbort: async () => {
+        await finishRun({
+          status: "CANCELLED",
+          errorCode: "REQUEST_ABORTED",
+          errorMessage: "Permintaan chat dibatalkan",
+        });
       },
     });
 
@@ -437,6 +557,24 @@ export async function POST(request: Request) {
         status: failure.status,
       },
     );
+
+    await finishRun({
+      status:
+        request.signal.aborted ||
+        (error instanceof Error && error.name === "AbortError")
+          ? "CANCELLED"
+          : "FAILED",
+      errorCode:
+        request.signal.aborted ||
+        (error instanceof Error && error.name === "AbortError")
+          ? "REQUEST_ABORTED"
+          : failure.code,
+      errorMessage:
+        request.signal.aborted ||
+        (error instanceof Error && error.name === "AbortError")
+          ? "Permintaan chat dibatalkan"
+          : failure.message,
+    });
 
     return errorResponse(
       failure.status,
