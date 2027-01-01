@@ -388,6 +388,7 @@ export async function POST(request: Request) {
     role: auth.user.role,
     allowRecommendationCreation:
       auth.user.role === "OWNER",
+    runId: run?.id ?? null,
   });
 
   try {

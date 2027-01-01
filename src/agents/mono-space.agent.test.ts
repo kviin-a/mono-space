@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createMonoSpaceAgentTools } from "./mono-space.agent";
+import {
+  createMonoSpaceAgentTools,
+  serializeAgentToolTraceOutput,
+  type ToolTracePersistence,
+} from "./mono-space.agent";
+import {
+  AgentRunPersistenceError,
+} from "@/services/agent-run.service";
+import { sanitizeAgentTraceInput } from "@/lib/agent-trace-sanitizer";
 
 describe("Mono Space Agent RBAC dan pembatasan mode", () => {
   it("OWNER pada chat biasa hanya mendapat preview, bukan tool pembuatan rekomendasi", () => {
@@ -53,6 +61,233 @@ describe("Mono Space Agent create_recommendations validasi snapshot", () => {
       userId: BigInt(1),
       role: "OWNER",
       allowRecommendationCreation: true,
+    });
+
+    describe("Mono Space Agent Tool Trace wrapper", () => {
+      function fakeTracePersistence({
+        createError,
+        finishError,
+      }: {
+        createError?: Error;
+        finishError?: Error;
+      } = {}) {
+        const calls: Array<{
+          kind: "create" | "finish";
+          input?: unknown;
+          status?: string;
+          errorCode?: string | null;
+          errorMessage?: string | null;
+          outputSummary?: string | null;
+        }> = [];
+        let sequence = 0;
+
+        const persistence = {
+          create: async (input: {
+            runId: bigint;
+            toolName: string;
+            inputSafe?: unknown;
+          }) => {
+            if (createError) throw createError;
+            sequence += 1;
+            calls.push({
+              kind: "create",
+              input: sanitizeAgentTraceInput(input.inputSafe),
+              status: "RUNNING",
+            });
+            return { id: BigInt(sequence) };
+          },
+          finish: async (
+            traceId: bigint,
+            input: {
+              status: string;
+              outputSummary?: string | null;
+              errorCode?: string | null;
+              errorMessage?: string | null;
+            },
+          ) => {
+            if (finishError) throw finishError;
+            calls.push({
+              kind: "finish",
+              status: input.status,
+              outputSummary: input.outputSummary,
+              errorCode: input.errorCode,
+              errorMessage: input.errorMessage,
+            });
+            return { id: traceId };
+          },
+        };
+
+        return {
+          calls,
+          persistence:
+            persistence as unknown as ToolTracePersistence,
+        };
+      }
+
+      function executeUpdatePlan(
+        tracePersistence: ToolTracePersistence,
+        runId: bigint | null = BigInt(7),
+      ) {
+        const { tools } = createMonoSpaceAgentTools({
+          userId: BigInt(1),
+          role: "OWNER",
+          runId,
+          tracePersistence,
+        });
+        const tool = tools as unknown as {
+          update_plan: {
+            execute: (
+              input: {
+                steps: string[];
+                reason?: string;
+              },
+            ) => Promise<unknown>;
+          };
+        };
+        return tool.update_plan.execute({
+          steps: ["Baca stok", "Baca penjualan"],
+          reason: "password=secret",
+        });
+      }
+
+      it("actual tool success creates RUNNING then finishes SUCCESS", async () => {
+        const fake = fakeTracePersistence();
+        const output = await executeUpdatePlan(fake.persistence);
+
+        assert.deepEqual(output, { saved: 1 });
+        assert.equal(fake.calls.length, 2);
+        assert.equal(fake.calls[0].kind, "create");
+        assert.equal(fake.calls[0].status, "RUNNING");
+        assert.equal(fake.calls[1].kind, "finish");
+        assert.equal(fake.calls[1].status, "SUCCESS");
+        assert.match(fake.calls[1].outputSummary ?? "", /saved/);
+      });
+
+      it("actual tool failure preserves original error and finishes FAILED", async () => {
+        const fake = fakeTracePersistence();
+        const { tools } = createMonoSpaceAgentTools({
+          userId: BigInt(1),
+          role: "OWNER",
+          allowRecommendationCreation: true,
+          runId: BigInt(7),
+          tracePersistence: fake.persistence,
+        });
+        const tool = tools as unknown as {
+          create_recommendations: {
+            execute: (input: object) => Promise<unknown>;
+          };
+        };
+
+        await assert.rejects(
+          tool.create_recommendations.execute({}),
+          (error: unknown) =>
+            error instanceof Error &&
+            error.message.includes("Snapshot stok wajib dibaca"),
+        );
+        assert.equal(fake.calls[1].status, "FAILED");
+        assert.equal(fake.calls[1].errorCode, "TOOL_EXECUTION_FAILED");
+        assert.equal(fake.calls[1].errorMessage, "Tool execution failed");
+      });
+
+      it("create trace failure is fail-open and tool succeeds", async () => {
+        const fake = fakeTracePersistence({
+          createError: new Error("database unavailable"),
+        });
+        assert.deepEqual(
+          await executeUpdatePlan(fake.persistence),
+          { saved: 1 },
+        );
+        assert.equal(fake.calls.length, 0);
+      });
+
+      it("finish trace failure is fail-open and tool succeeds", async () => {
+        const fake = fakeTracePersistence({
+          finishError: new Error("database unavailable"),
+        });
+        assert.deepEqual(
+          await executeUpdatePlan(fake.persistence),
+          { saved: 1 },
+        );
+        assert.equal(fake.calls.length, 1);
+      });
+
+      it("null runId runs tool without trace persistence", async () => {
+        const fake = fakeTracePersistence();
+        assert.deepEqual(
+          await executeUpdatePlan(fake.persistence, null),
+          { saved: 1 },
+        );
+        assert.equal(fake.calls.length, 0);
+      });
+
+      it("terminal run race is fail-open and tool succeeds", async () => {
+        const fake = fakeTracePersistence({
+          createError: new AgentRunPersistenceError(
+            "RUN_TERMINAL",
+            "Agent Run sudah selesai",
+          ),
+        });
+        assert.deepEqual(
+          await executeUpdatePlan(fake.persistence),
+          { saved: 1 },
+        );
+      });
+
+      it("input sensitive values are sanitized before persistence", async () => {
+        const fake = fakeTracePersistence();
+        await executeUpdatePlan(fake.persistence);
+        const input = fake.calls[0].input as {
+          reason?: string;
+        };
+        assert.equal(input.reason?.includes("secret"), false);
+      });
+
+      it("parallel actual tool executions remain valid", async () => {
+        const fake = fakeTracePersistence();
+        const { tools } = createMonoSpaceAgentTools({
+          userId: BigInt(1),
+          role: "OWNER",
+          runId: BigInt(7),
+          tracePersistence: fake.persistence,
+        });
+        const tool = tools as unknown as {
+          update_plan: {
+            execute: (input: {
+              steps: string[];
+            }) => Promise<unknown>;
+          };
+        };
+
+        const results = await Promise.all([
+          tool.update_plan.execute({ steps: ["A", "B"] }),
+          tool.update_plan.execute({ steps: ["C", "D"] }),
+        ]);
+        assert.deepEqual(results, [{ saved: 1 }, { saved: 2 }]);
+        assert.equal(fake.calls.filter((call) => call.kind === "create").length, 2);
+      });
+
+      it("output sanitizer removes sensitive keys and handles BigInt", () => {
+        const serialized = serializeAgentToolTraceOutput({
+          password: "secret",
+          token: "session",
+          apiKey: "AIza123456789012345678901234567890",
+          quantity: BigInt(5),
+        });
+        const output = JSON.parse(serialized) as Record<string, unknown>;
+        assert.equal(output.password, "[REDACTED]");
+        assert.equal(output.token, "[REDACTED]");
+        assert.equal(output.apiKey, "[REDACTED]");
+        assert.equal(output.quantity, "5");
+      });
+
+      it("circular output uses constant unavailable summary", () => {
+        const circular: Record<string, unknown> = {};
+        circular.self = circular;
+        assert.equal(
+          serializeAgentToolTraceOutput(circular),
+          "Tool output unavailable",
+        );
+      });
     });
 
     // Simulasi preview sudah tersedia tapi snapshot belum dibaca

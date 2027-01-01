@@ -4,7 +4,7 @@ const maxTextLength = 4_000;
 const maxJsonLength = 8_000;
 
 const secretKeyPattern =
-  /(password|passwd|secret|api.?key|authorization|cookie|session.?token|access.?token|refresh.?token|credential|database.?url)/i;
+  /(password|passwd|secret|api.?key|authorization|cookie|session.?token|access.?token|refresh.?token|credential|database.?url|token)/i;
 
 const secretPattern =
   /\bAIza[0-9A-Za-z_-]{20,}\b/g;

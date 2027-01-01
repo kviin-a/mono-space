@@ -1,5 +1,9 @@
 
-import { tool, type ToolSet } from "ai";
+import {
+  tool,
+  type ToolExecutionOptions,
+  type ToolSet,
+} from "ai";
 import { z } from "zod";
 import {
   analyzeStockAndCreateRecommendations,
@@ -7,6 +11,12 @@ import {
   getStockSnapshot,
 } from "@/agents/stock-monitor.agent";
 import { getDashboardOverview } from "@/services/dashboard.service";
+import {
+  createAgentToolTrace,
+  finishAgentToolTrace,
+  failOpenAgentPersistence,
+} from "@/services/agent-run.service";
+import { sanitizeAgentTraceInput } from "@/lib/agent-trace-sanitizer";
 
 type Role = "OWNER" | "STAFF";
 
@@ -17,6 +27,86 @@ type Preview = Awaited<
 type CreatedRecommendations = Awaited<
   ReturnType<typeof analyzeStockAndCreateRecommendations>
 >;
+
+export type ToolTracePersistence = {
+  create: typeof createAgentToolTrace;
+  finish: typeof finishAgentToolTrace;
+};
+
+const defaultToolTracePersistence: ToolTracePersistence = {
+  create: createAgentToolTrace,
+  finish: finishAgentToolTrace,
+};
+
+export function serializeAgentToolTraceOutput(output: unknown) {
+  try {
+    return JSON.stringify(sanitizeAgentTraceInput(output));
+  } catch {
+    return "Tool output unavailable";
+  }
+}
+
+function withAgentToolTrace<INPUT, OUTPUT>(
+  toolName: string,
+  runId: bigint | null,
+  execute: (
+    input: INPUT,
+    options: ToolExecutionOptions<unknown>,
+  ) => OUTPUT | Promise<OUTPUT>,
+  tracePersistence: ToolTracePersistence,
+) {
+  return async (
+    input: INPUT,
+    options: ToolExecutionOptions<unknown>,
+  ): Promise<OUTPUT> => {
+    let traceId: bigint | null = null;
+
+    if (runId) {
+      const trace = await failOpenAgentPersistence(
+        () =>
+          tracePersistence.create({
+            runId,
+            toolName,
+            inputSafe: input,
+          }),
+        "Agent Tool trace create persistence failed",
+      );
+      traceId = trace?.id ?? null;
+    }
+
+    try {
+      const output = await execute(input, options);
+
+      if (traceId) {
+        await failOpenAgentPersistence(
+          () =>
+            tracePersistence.finish(traceId, {
+              status: "SUCCESS",
+              outputSummary:
+                serializeAgentToolTraceOutput(output),
+            }),
+          "Agent Tool trace finish persistence failed",
+        );
+      }
+
+      return output;
+    } catch (error) {
+      if (traceId) {
+        await failOpenAgentPersistence(
+          () =>
+            tracePersistence.finish(traceId, {
+              status: "FAILED",
+              errorCode: "TOOL_EXECUTION_FAILED",
+              errorMessage: "Tool execution failed",
+            }),
+          "Agent Tool trace finish persistence failed",
+        );
+      }
+
+      throw error;
+    }
+  };
+}
 
 export type MonoSpaceAgentState = {
   preview: Preview | undefined;
@@ -44,10 +134,14 @@ export function createMonoSpaceAgentTools({
   userId,
   role,
   allowRecommendationCreation = false,
+  runId = null,
+  tracePersistence = defaultToolTracePersistence,
 }: {
   userId: bigint;
   role: Role;
   allowRecommendationCreation?: boolean;
+  runId?: bigint | null;
+  tracePersistence?: ToolTracePersistence;
 }) {
   const state: MonoSpaceAgentState = {
     preview: undefined,
@@ -65,35 +159,54 @@ export function createMonoSpaceAgentTools({
         steps: z.array(z.string().min(1).max(120)).min(2).max(6),
         reason: z.string().max(200).optional(),
       }),
-      execute: async (input) => {
-        state.plans.push(input);
-        return { saved: state.plans.length };
-      },
+      execute: withAgentToolTrace(
+        "update_plan",
+        runId,
+        async (input) => {
+          state.plans.push(input);
+          return { saved: state.plans.length };
+        },
+        tracePersistence,
+      ),
     }),
 
     get_stock_snapshot: tool({
       description:
         "Baca kondisi stok bahan aktif, stok di bawah titik pemesanan ulang, dan pembelian terbuka. Tidak menampilkan harga pembelian atau subtotal.",
       inputSchema: z.object({}),
-      execute: async () => {
-        const snapshot = await getStockSnapshot();
-        state.snapshotRead = true;
-        return snapshot;
-      },
+      execute: withAgentToolTrace(
+        "get_stock_snapshot",
+        runId,
+        async () => {
+          const snapshot = await getStockSnapshot();
+          state.snapshotRead = true;
+          return snapshot;
+        },
+        tracePersistence,
+      ),
     }),
 
     get_sales_by_day: tool({
       description: "Baca ringkasan penjualan per hari. Hanya membaca.",
       inputSchema: z.object({}),
-      execute: async () =>
-        (await getDashboardOverview(role)).salesByDay,
+      execute: withAgentToolTrace(
+        "get_sales_by_day",
+        runId,
+        async () => (await getDashboardOverview(role)).salesByDay,
+        tracePersistence,
+      ),
     }),
 
     get_ingredient_usage: tool({
       description: "Baca ringkasan pemakaian bahan. Hanya membaca.",
       inputSchema: z.object({}),
-      execute: async () =>
-        (await getDashboardOverview(role)).usageByIngredient.slice(0, 30),
+      execute: withAgentToolTrace(
+        "get_ingredient_usage",
+        runId,
+        async () =>
+          (await getDashboardOverview(role)).usageByIngredient.slice(0, 30),
+        tracePersistence,
+      ),
     }),
   };
 
@@ -102,10 +215,15 @@ export function createMonoSpaceAgentTools({
       description:
         "OWNER saja: pratinjau rekomendasi pembelian yang dapat memuat harga, subtotal, supplier, dan alasan bahan dilewati. Hanya membaca data.",
       inputSchema: z.object({}),
-      execute: async () => {
-        state.preview = await getStockRecommendationPreview();
-        return state.preview;
-      },
+      execute: withAgentToolTrace(
+        "preview_recommendations",
+        runId,
+        async () => {
+          state.preview = await getStockRecommendationPreview();
+          return state.preview;
+        },
+        tracePersistence,
+      ),
     });
 
     if (allowRecommendationCreation) {
@@ -113,7 +231,10 @@ export function createMonoSpaceAgentTools({
         description:
           "OWNER saja: buat rekomendasi pembelian berstatus menunggu persetujuan. Wajib menjalankan snapshot stok dan preview terlebih dahulu. Tidak menyetujui, memesan, atau menerima pembelian.",
         inputSchema: z.object({}),
-        execute: async () => {
+        execute: withAgentToolTrace(
+          "create_recommendations",
+          runId,
+          async () => {
           if (!state.snapshotRead) {
             throw new Error(
               "Snapshot stok wajib dibaca terlebih dahulu.",
@@ -149,8 +270,10 @@ export function createMonoSpaceAgentTools({
             throw error;
           }
 
-          return state.created;
-        },
+            return state.created;
+          },
+          tracePersistence,
+        ),
       });
     }
   }
