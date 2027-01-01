@@ -28,6 +28,16 @@ type CreatedRecommendations = Awaited<
   ReturnType<typeof analyzeStockAndCreateRecommendations>
 >;
 
+type ToolExecutionOverrides = {
+  update_plan?: (
+    input: {
+      steps: string[];
+      reason?: string;
+    },
+    options: ToolExecutionOptions<unknown>,
+  ) => unknown | Promise<unknown>;
+};
+
 export type ToolTracePersistence = {
   create: typeof createAgentToolTrace;
   finish: typeof finishAgentToolTrace;
@@ -136,12 +146,14 @@ export function createMonoSpaceAgentTools({
   allowRecommendationCreation = false,
   runId = null,
   tracePersistence = defaultToolTracePersistence,
+  toolExecutionOverrides = {},
 }: {
   userId: bigint;
   role: Role;
   allowRecommendationCreation?: boolean;
   runId?: bigint | null;
   tracePersistence?: ToolTracePersistence;
+  toolExecutionOverrides?: ToolExecutionOverrides;
 }) {
   const state: MonoSpaceAgentState = {
     preview: undefined,
@@ -162,10 +174,11 @@ export function createMonoSpaceAgentTools({
       execute: withAgentToolTrace(
         "update_plan",
         runId,
-        async (input) => {
-          state.plans.push(input);
-          return { saved: state.plans.length };
-        },
+        toolExecutionOverrides.update_plan ??
+          (async (input) => {
+            state.plans.push(input);
+            return { saved: state.plans.length };
+          }),
         tracePersistence,
       ),
     }),
@@ -235,40 +248,40 @@ export function createMonoSpaceAgentTools({
           "create_recommendations",
           runId,
           async () => {
-          if (!state.snapshotRead) {
-            throw new Error(
-              "Snapshot stok wajib dibaca terlebih dahulu.",
-            );
-          }
-
-          if (!state.preview) {
-            throw new Error(
-              "Preview rekomendasi wajib dibuat terlebih dahulu.",
-            );
-          }
-
-          if (state.preview.recommendations.length === 0) {
-            throw new Error(
-              "Tidak ada rekomendasi yang dapat dibuat.",
-            );
-          }
-
-          if (state.created) {
-            throw new Error(
-              "Rekomendasi sudah dibuat dalam sesi AI ini.",
-            );
-          }
-
-          try {
-            state.created =
-              await analyzeStockAndCreateRecommendations(
-                userId,
-                state.preview,
+            if (!state.snapshotRead) {
+              throw new Error(
+                "Snapshot stok wajib dibaca terlebih dahulu.",
               );
-          } catch (error) {
-            state.creationError = error;
-            throw error;
-          }
+            }
+
+            if (!state.preview) {
+              throw new Error(
+                "Preview rekomendasi wajib dibuat terlebih dahulu.",
+              );
+            }
+
+            if (state.preview.recommendations.length === 0) {
+              throw new Error(
+                "Tidak ada rekomendasi yang dapat dibuat.",
+              );
+            }
+
+            if (state.created) {
+              throw new Error(
+                "Rekomendasi sudah dibuat dalam sesi AI ini.",
+              );
+            }
+
+            try {
+              state.created =
+                await analyzeStockAndCreateRecommendations(
+                  userId,
+                  state.preview,
+                );
+            } catch (error) {
+              state.creationError = error;
+              throw error;
+            }
 
             return state.created;
           },

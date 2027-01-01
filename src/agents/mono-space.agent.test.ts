@@ -63,7 +63,46 @@ describe("Mono Space Agent create_recommendations validasi snapshot", () => {
       allowRecommendationCreation: true,
     });
 
-    describe("Mono Space Agent Tool Trace wrapper", () => {
+    // Simulasi preview sudah tersedia tapi snapshot belum dibaca
+    state.preview = {
+      recommendations: [
+        {
+          supplier: { id: "1", name: "Supplier A" },
+          subtotal: "10.00",
+          items: [
+            {
+              ingredientId: "1",
+              sku: "ING-001",
+              name: "Bahan A",
+              unit: "kg",
+              currentQuantity: "1.000",
+              minimumStock: "3.000",
+              quantity: "2.000",
+              unitPrice: "5.00",
+              lineTotal: "10.00",
+              reason: "test",
+            },
+          ],
+        },
+      ],
+      skipped: [],
+      message: "test",
+    };
+
+    const createTool = tools as unknown as {
+      create_recommendations: { execute: (input: object) => Promise<unknown> };
+    };
+
+    await assert.rejects(
+      createTool.create_recommendations.execute({}),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("Snapshot stok wajib dibaca"),
+    );
+  });
+});
+
+describe("Mono Space Agent Tool Trace wrapper", () => {
       function fakeTracePersistence({
         createError,
         finishError,
@@ -280,6 +319,40 @@ describe("Mono Space Agent create_recommendations validasi snapshot", () => {
         assert.equal(output.quantity, "5");
       });
 
+      it("factory tool output sensitive keys are sanitized before persistence", async () => {
+        const fake = fakeTracePersistence();
+        const { tools } = createMonoSpaceAgentTools({
+          userId: BigInt(1),
+          role: "OWNER",
+          runId: BigInt(7),
+          tracePersistence: fake.persistence,
+          toolExecutionOverrides: {
+            update_plan: async () => ({
+              password: "secret",
+              token: "session",
+              apiKey: "AIza123456789012345678901234567890",
+              quantity: BigInt(5),
+            }),
+          },
+        });
+        const tool = tools as unknown as {
+          update_plan: {
+            execute: (input: {
+              steps: string[];
+            }) => Promise<unknown>;
+          };
+        };
+
+        await tool.update_plan.execute({ steps: ["A", "B"] });
+        const output = JSON.parse(
+          fake.calls[1].outputSummary ?? "",
+        ) as Record<string, unknown>;
+        assert.equal(output.password, "[REDACTED]");
+        assert.equal(output.token, "[REDACTED]");
+        assert.equal(output.apiKey, "[REDACTED]");
+        assert.equal(output.quantity, "5");
+      });
+
       it("circular output uses constant unavailable summary", () => {
         const circular: Record<string, unknown> = {};
         circular.self = circular;
@@ -288,46 +361,9 @@ describe("Mono Space Agent create_recommendations validasi snapshot", () => {
           "Tool output unavailable",
         );
       });
-    });
+});
 
-    // Simulasi preview sudah tersedia tapi snapshot belum dibaca
-    state.preview = {
-      recommendations: [
-        {
-          supplier: { id: "1", name: "Supplier A" },
-          subtotal: "10.00",
-          items: [
-            {
-              ingredientId: "1",
-              sku: "ING-001",
-              name: "Bahan A",
-              unit: "kg",
-              currentQuantity: "1.000",
-              minimumStock: "3.000",
-              quantity: "2.000",
-              unitPrice: "5.00",
-              lineTotal: "10.00",
-              reason: "test",
-            },
-          ],
-        },
-      ],
-      skipped: [],
-      message: "test",
-    };
-
-    const createTool = tools as unknown as {
-      create_recommendations: { execute: (input: object) => Promise<unknown> };
-    };
-
-    await assert.rejects(
-      createTool.create_recommendations.execute({}),
-      (error: unknown) =>
-        error instanceof Error &&
-        error.message.includes("Snapshot stok wajib dibaca"),
-    );
-  });
-
+describe("Mono Space Agent create_recommendations validasi snapshot lanjutan", () => {
   it("menolak pembuatan rekomendasi jika preview kosong", async () => {
     const { tools, state } = createMonoSpaceAgentTools({
       userId: BigInt(1),
