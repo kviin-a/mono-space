@@ -14,6 +14,7 @@ model ai_conversations {
   updated_at  DateTime      @default(now()) @db.Timestamp(0)
   users       users         @relation(fields: [user_id], references: [id], onDelete: Cascade, map: "fk_ai_conversations_user")
   ai_messages ai_messages[]
+  agent_runs  agent_runs[]
 
   @@index([user_id, updated_at], map: "idx_ai_conversations_user_date")
 }
@@ -122,16 +123,19 @@ model purchases {
   created_by     BigInt?          @db.UnsignedBigInt
   reviewed_by    BigInt?          @db.UnsignedBigInt
   reviewed_at    DateTime?        @db.DateTime(0)
+  agent_run_id   BigInt?          @db.UnsignedBigInt
   created_at     DateTime         @default(now()) @db.Timestamp(0)
   updated_at     DateTime         @default(now()) @db.Timestamp(0)
   purchase_items purchase_items[]
   suppliers      suppliers        @relation(fields: [supplier_id], references: [id], map: "fk_purchases_supplier")
   users          users?           @relation(fields: [created_by], references: [id], map: "fk_purchases_user")
   reviewed_user  users?           @relation("purchase_reviewed_by", fields: [reviewed_by], references: [id], onDelete: SetNull, map: "fk_purchases_reviewer")
+  agent_runs     agent_runs?      @relation(fields: [agent_run_id], references: [id], onDelete: SetNull, map: "fk_purchases_agent_run")
 
   @@index([supplier_id], map: "fk_purchases_supplier")
   @@index([created_by], map: "fk_purchases_user")
   @@index([reviewed_by], map: "fk_purchases_reviewer")
+  @@index([agent_run_id], map: "idx_purchases_agent_run")
   @@index([purchase_date], map: "idx_purchases_date")
   @@index([status], map: "idx_purchases_status")
 }
@@ -247,6 +251,7 @@ model users {
   created_at         DateTime           @default(now()) @db.Timestamp(0)
   updated_at         DateTime           @default(now()) @db.Timestamp(0)
   ai_conversations   ai_conversations[]
+  agent_runs         agent_runs[]
   purchases          purchases[]
   reviewed_purchases purchases[]        @relation("purchase_reviewed_by")
   stock_movements    stock_movements[]
@@ -265,10 +270,123 @@ model user_sessions {
   @@index([user_id, expires_at], map: "idx_user_sessions_user_expiry")
 }
 
+model agent_runs {
+  id                     BigInt                    @id @default(autoincrement()) @db.UnsignedBigInt
+  user_id                BigInt                    @db.UnsignedBigInt
+  conversation_id        BigInt?                   @db.UnsignedBigInt
+  execution_type         agent_runs_execution_type
+  request_text           String                    @db.LongText
+  status                 agent_runs_status         @default(RUNNING)
+  model_id               String?                   @db.VarChar(100)
+  summary                String?                   @db.LongText
+  error_code             String?                   @db.VarChar(80)
+  error_message          String?                   @db.Text
+  partial_success        Boolean                   @default(false)
+  created_recommendation Boolean                   @default(false)
+  started_at             DateTime                  @default(now()) @db.Timestamp(0)
+  finished_at            DateTime?                 @db.Timestamp(0)
+  duration_ms            Int?                      @db.UnsignedInt
+  heartbeat_at           DateTime?                 @db.Timestamp(0)
+  created_at             DateTime                  @default(now()) @db.Timestamp(0)
+  updated_at             DateTime                  @default(now()) @db.Timestamp(0)
+  users                  users                     @relation(fields: [user_id], references: [id], onDelete: Restrict, map: "fk_agent_runs_user")
+  ai_conversations       ai_conversations?         @relation(fields: [conversation_id], references: [id], onDelete: SetNull, map: "fk_agent_runs_conversation")
+  agent_tool_traces      agent_tool_traces[]
+  agent_task_plans       agent_task_plans[]
+  purchases              purchases[]
+
+  @@index([user_id, started_at], map: "idx_agent_runs_user_started")
+  @@index([status, started_at], map: "idx_agent_runs_status_started")
+  @@index([conversation_id, started_at], map: "idx_agent_runs_conversation_started")
+  @@index([execution_type, started_at], map: "idx_agent_runs_execution_started")
+}
+
+model agent_tool_traces {
+  id             BigInt                   @id @default(autoincrement()) @db.UnsignedBigInt
+  run_id         BigInt                   @db.UnsignedBigInt
+  sequence       Int                      @db.UnsignedInt
+  tool_name      String                   @db.VarChar(80)
+  input_safe     Json?
+  output_summary String?                  @db.Text
+  status         agent_tool_traces_status @default(RUNNING)
+  error_code     String?                  @db.VarChar(80)
+  error_message  String?                  @db.Text
+  started_at     DateTime                 @default(now()) @db.Timestamp(0)
+  finished_at    DateTime?                @db.Timestamp(0)
+  duration_ms    Int?                     @db.UnsignedInt
+  created_at     DateTime                 @default(now()) @db.Timestamp(0)
+  updated_at     DateTime                 @default(now()) @db.Timestamp(0)
+  agent_runs     agent_runs               @relation(fields: [run_id], references: [id], onDelete: Cascade, map: "fk_agent_tool_traces_run")
+
+  @@unique([run_id, sequence], map: "uq_agent_tool_traces_run_sequence")
+  @@index([tool_name, started_at], map: "idx_agent_tool_traces_tool_started")
+  @@index([status, started_at], map: "idx_agent_tool_traces_status_started")
+}
+
+model agent_task_plans {
+  id                    BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
+  run_id                BigInt                  @db.UnsignedBigInt
+  revision              Int                     @db.UnsignedInt
+  reason                String?                 @db.Text
+  created_at            DateTime                @default(now()) @db.Timestamp(0)
+  updated_at            DateTime                @default(now()) @db.Timestamp(0)
+  agent_runs            agent_runs              @relation(fields: [run_id], references: [id], onDelete: Cascade, map: "fk_agent_task_plans_run")
+  agent_task_plan_steps agent_task_plan_steps[]
+
+  @@unique([run_id, revision], map: "uq_agent_task_plans_run_revision")
+  @@index([run_id, revision], map: "idx_agent_task_plans_run_revision")
+}
+
+model agent_task_plan_steps {
+  id               BigInt                       @id @default(autoincrement()) @db.UnsignedBigInt
+  plan_id          BigInt                       @db.UnsignedBigInt
+  sequence         Int                          @db.UnsignedInt
+  step_text        String                       @db.VarChar(120)
+  status           agent_task_plan_steps_status @default(PENDING)
+  started_at       DateTime?                    @db.Timestamp(0)
+  finished_at      DateTime?                    @db.Timestamp(0)
+  duration_ms      Int?                         @db.UnsignedInt
+  created_at       DateTime                     @default(now()) @db.Timestamp(0)
+  updated_at       DateTime                     @default(now()) @db.Timestamp(0)
+  agent_task_plans agent_task_plans             @relation(fields: [plan_id], references: [id], onDelete: Cascade, map: "fk_agent_task_plan_steps_plan")
+
+  @@unique([plan_id, sequence], map: "uq_agent_task_plan_steps_plan_sequence")
+  @@index([status, updated_at], map: "idx_agent_task_plan_steps_status_updated")
+}
+
 enum ai_messages_role {
   USER
   ASSISTANT
   SYSTEM
+}
+
+enum agent_runs_execution_type {
+  CHAT
+  ANALYZE
+  FAST_PATH
+}
+
+enum agent_runs_status {
+  RUNNING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum agent_tool_traces_status {
+  RUNNING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum agent_task_plan_steps_status {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  SKIPPED
+  CANCELLED
 }
 
 enum stock_alerts_alert_type {
