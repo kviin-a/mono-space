@@ -232,6 +232,36 @@ describe("Agent Run persistence", () => {
     assert.equal(finished.created_recommendation, true);
   });
 
+  it("sanitizes error code and limits to 80 characters", async () => {
+    const database = databaseFake();
+    const run = await createAgentRun({
+      userId: BigInt(1),
+      executionType: "CHAT",
+      requestText: "Analisis",
+    }, database as unknown as AgentPersistenceDatabase);
+    const finished = await finishAgentRun(run.id, {
+      status: "FAILED",
+      errorCode: "X".repeat(100),
+      finishedAt: new Date("2027-01-02T00:00:01Z"),
+    }, database as unknown as AgentPersistenceDatabase);
+    assert.equal(finished.error_code?.length, 80);
+  });
+
+  it("sanitizes sensitive error code", async () => {
+    const database = databaseFake();
+    const run = await createAgentRun({
+      userId: BigInt(1),
+      executionType: "CHAT",
+      requestText: "Analisis",
+    }, database as unknown as AgentPersistenceDatabase);
+    const finished = await finishAgentRun(run.id, {
+      status: "FAILED",
+      errorCode: "password=secret",
+      finishedAt: new Date("2027-01-02T00:00:01Z"),
+    }, database as unknown as AgentPersistenceDatabase);
+    assert.equal(finished.error_code?.includes("secret"), false);
+  });
+
   it("failed and cancelled runs are terminal", async () => {
     const database = databaseFake();
     const run = await createAgentRun({
@@ -294,6 +324,40 @@ describe("Tool trace persistence", () => {
     assert.deepEqual(trace.input_safe, {
       password: "[REDACTED]",
       query: "stok",
+    });
+
+    it("rejects trace on terminal run", async () => {
+      const database = databaseFake();
+      const run = await createAgentRun({
+        userId: BigInt(1),
+        executionType: "CHAT",
+        requestText: "stok",
+      }, database as unknown as AgentPersistenceDatabase);
+      await finishAgentRun(run.id, {
+        status: "SUCCESS",
+      }, database as unknown as AgentPersistenceDatabase);
+      await assert.rejects(
+        createAgentToolTrace({
+          runId: run.id,
+          toolName: "get_stock_snapshot",
+        }, database as unknown as AgentPersistenceDatabase),
+        (error: unknown) =>
+          error instanceof AgentRunPersistenceError &&
+          error.code === "RUN_TERMINAL",
+      );
+    });
+
+    it("rejects trace on missing run", async () => {
+      const database = databaseFake();
+      await assert.rejects(
+        createAgentToolTrace({
+          runId: BigInt(999),
+          toolName: "get_stock_snapshot",
+        }, database as unknown as AgentPersistenceDatabase),
+        (error: unknown) =>
+          error instanceof AgentRunPersistenceError &&
+          error.code === "RUN_NOT_FOUND",
+      );
     });
     const finished = await finishAgentToolTrace(trace.id, {
       status: "SUCCESS",
@@ -383,6 +447,40 @@ describe("Task plan persistence", () => {
     assert.equal(plan.agent_task_plan_steps[0].sequence, 1);
   });
 
+  it("rejects plan on terminal run", async () => {
+    const database = databaseFake();
+    const run = await createAgentRun({
+      userId: BigInt(1),
+      executionType: "CHAT",
+      requestText: "rencana",
+    }, database as unknown as AgentPersistenceDatabase);
+    await finishAgentRun(run.id, {
+      status: "FAILED",
+    }, database as unknown as AgentPersistenceDatabase);
+    await assert.rejects(
+      createAgentTaskPlan({
+        runId: run.id,
+        steps: ["Baca stok"],
+      }, database as unknown as AgentPersistenceDatabase),
+      (error: unknown) =>
+        error instanceof AgentRunPersistenceError &&
+        error.code === "RUN_TERMINAL",
+    );
+  });
+
+  it("rejects plan on missing run", async () => {
+    const database = databaseFake();
+    await assert.rejects(
+      createAgentTaskPlan({
+        runId: BigInt(999),
+        steps: ["Baca stok"],
+      }, database as unknown as AgentPersistenceDatabase),
+      (error: unknown) =>
+        error instanceof AgentRunPersistenceError &&
+        error.code === "RUN_NOT_FOUND",
+    );
+  });
+
   it("updates step status and duration", async () => {
     const database = databaseFake();
     const run = await createAgentRun({
@@ -407,6 +505,104 @@ describe("Task plan persistence", () => {
     }, database as unknown as AgentPersistenceDatabase);
     assert.equal(done.status, "SUCCESS");
     assert.equal(done.duration_ms, 2_000);
+  });
+
+  it("supports valid PENDING and RUNNING transitions", async () => {
+    const database = databaseFake();
+    const run = await createAgentRun({
+      userId: BigInt(1),
+      executionType: "CHAT",
+      requestText: "rencana",
+    }, database as unknown as AgentPersistenceDatabase);
+    const plan = await createAgentTaskPlan({
+      runId: run.id,
+      steps: ["A", "B", "C", "D", "E"],
+    }, database as unknown as AgentPersistenceDatabase);
+    const [a, b, c, d, e] = plan.agent_task_plan_steps;
+
+    await updateAgentTaskPlanStep({
+      stepId: a.id,
+      status: "RUNNING",
+    }, database as unknown as AgentPersistenceDatabase);
+    await updateAgentTaskPlanStep({
+      stepId: a.id,
+      status: "SUCCESS",
+    }, database as unknown as AgentPersistenceDatabase);
+    await updateAgentTaskPlanStep({
+      stepId: b.id,
+      status: "RUNNING",
+    }, database as unknown as AgentPersistenceDatabase);
+    await updateAgentTaskPlanStep({
+      stepId: b.id,
+      status: "FAILED",
+    }, database as unknown as AgentPersistenceDatabase);
+    await updateAgentTaskPlanStep({
+      stepId: c.id,
+      status: "SKIPPED",
+    }, database as unknown as AgentPersistenceDatabase);
+    await updateAgentTaskPlanStep({
+      stepId: d.id,
+      status: "CANCELLED",
+    }, database as unknown as AgentPersistenceDatabase);
+    await updateAgentTaskPlanStep({
+      stepId: e.id,
+      status: "RUNNING",
+    }, database as unknown as AgentPersistenceDatabase);
+    const finalStep = await updateAgentTaskPlanStep({
+      stepId: e.id,
+      status: "CANCELLED",
+    }, database as unknown as AgentPersistenceDatabase);
+    assert.equal(finalStep.status, "CANCELLED");
+  });
+
+  it("rejects invalid step transitions", async () => {
+    const database = databaseFake();
+    const run = await createAgentRun({
+      userId: BigInt(1),
+      executionType: "CHAT",
+      requestText: "rencana",
+    }, database as unknown as AgentPersistenceDatabase);
+    const plan = await createAgentTaskPlan({
+      runId: run.id,
+      steps: ["A", "B", "C"],
+    }, database as unknown as AgentPersistenceDatabase);
+    const [a, b, c] = plan.agent_task_plan_steps;
+
+    await assert.rejects(
+      updateAgentTaskPlanStep({
+        stepId: a.id,
+        status: "PENDING",
+      }, database as unknown as AgentPersistenceDatabase),
+      (error: unknown) =>
+        error instanceof AgentRunPersistenceError &&
+        error.code === "STEP_TRANSITION_INVALID",
+    );
+    await updateAgentTaskPlanStep({
+      stepId: b.id,
+      status: "RUNNING",
+    }, database as unknown as AgentPersistenceDatabase);
+    await assert.rejects(
+      updateAgentTaskPlanStep({
+        stepId: b.id,
+        status: "PENDING",
+      }, database as unknown as AgentPersistenceDatabase),
+      (error: unknown) =>
+        error instanceof AgentRunPersistenceError &&
+        error.code === "STEP_TRANSITION_INVALID",
+    );
+    await updateAgentTaskPlanStep({
+      stepId: c.id,
+      status: "SKIPPED",
+    }, database as unknown as AgentPersistenceDatabase);
+    await assert.rejects(
+      updateAgentTaskPlanStep({
+        stepId: c.id,
+        status: "RUNNING",
+      }, database as unknown as AgentPersistenceDatabase),
+      (error: unknown) =>
+        error instanceof AgentRunPersistenceError &&
+        error.code === "STEP_TERMINAL",
+    );
   });
 
   it("assigns unique revision for concurrent plan updates", async () => {
@@ -464,5 +660,20 @@ describe("Fail-open persistence", () => {
     );
     assert.equal(result, null);
     assert.equal(logged.includes("password"), false);
+  });
+
+  it("does not throw when logger throws", async () => {
+    const result = await failOpenAgentPersistence(
+      async () => {
+        throw new Error("password=secret");
+      },
+      "Agent trace persistence failed",
+      {
+        error: () => {
+          throw new Error("logger failed");
+        },
+      },
+    );
+    assert.equal(result, null);
   });
 });

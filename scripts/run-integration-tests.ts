@@ -90,6 +90,7 @@ runNode([
   "tests/integration/backend-hardening.test.ts",
   "tests/integration/inventory-transactions.test.ts",
   "tests/integration/sales-idempotency.test.ts",
+  "tests/integration/agent-run-persistence.test.ts",
 ]);
 
 console.log("Running HTTP RBAC integration tests...");

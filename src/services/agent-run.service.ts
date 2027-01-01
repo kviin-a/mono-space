@@ -36,7 +36,8 @@ export class AgentRunPersistenceError extends Error {
       | "TRACE_TERMINAL"
       | "PLAN_NOT_FOUND"
       | "STEP_NOT_FOUND"
-      | "STEP_TERMINAL",
+      | "STEP_TERMINAL"
+      | "STEP_TRANSITION_INVALID",
     message: string,
   ) {
     super(message);
@@ -92,10 +93,6 @@ function durationMs(startedAt: Date, finishedAt: Date) {
   return Math.max(0, finishedAt.getTime() - startedAt.getTime());
 }
 
-function terminalStatus(status: string) {
-  return status !== "RUNNING" && status !== "PENDING";
-}
-
 function isTerminalRun(status: string) {
   return status !== "RUNNING";
 }
@@ -109,11 +106,31 @@ function isTerminalStep(status: string) {
 }
 
 async function lockRun(database: Prisma.TransactionClient, runId: bigint) {
-  await database.agent_runs.update({
-    where: { id: runId },
+  const locked = await database.agent_runs.updateMany({
+    where: { id: runId, status: "RUNNING" },
     data: { updated_at: new Date() },
-    select: { id: true },
   });
+
+  if (locked.count === 1) {
+    return;
+  }
+
+  const run = await database.agent_runs.findUnique({
+    where: { id: runId },
+    select: { status: true },
+  });
+
+  if (!run) {
+    throw new AgentRunPersistenceError(
+      "RUN_NOT_FOUND",
+      "Agent Run tidak ditemukan",
+    );
+  }
+
+  throw new AgentRunPersistenceError(
+    "RUN_TERMINAL",
+    "Agent Run sudah selesai dan tidak dapat menerima trace atau plan baru",
+  );
 }
 
 export async function createAgentRun(
@@ -167,7 +184,12 @@ export async function finishAgentRun(
           : input.summary === null
             ? null
             : sanitizeAgentTraceText(input.summary),
-      error_code: input.errorCode?.trim() || null,
+      error_code:
+        input.errorCode === undefined ||
+        input.errorCode === null ||
+        input.errorCode.trim() === ""
+          ? null
+          : sanitizeAgentTraceText(input.errorCode).slice(0, 80),
       error_message:
         input.errorMessage === undefined
           ? undefined
@@ -303,7 +325,12 @@ export async function finishAgentToolTrace(
           : input.outputSummary === null
             ? null
             : sanitizeAgentTraceText(input.outputSummary),
-      error_code: input.errorCode?.trim() || null,
+      error_code:
+        input.errorCode === undefined ||
+        input.errorCode === null ||
+        input.errorCode.trim() === ""
+          ? null
+          : sanitizeAgentTraceText(input.errorCode).slice(0, 80),
       error_message:
         input.errorMessage === undefined
           ? undefined
@@ -401,21 +428,45 @@ export async function updateAgentTaskPlanStep(
     );
   }
 
+  const validTransitions: Record<
+    "PENDING" | "RUNNING",
+    readonly AgentPlanStepStatus[]
+  > = {
+    PENDING: ["RUNNING", "SKIPPED", "CANCELLED"],
+    RUNNING: ["SUCCESS", "FAILED", "CANCELLED"],
+  };
+
+  if (
+    !validTransitions[step.status as "PENDING" | "RUNNING"].includes(
+      input.status,
+    )
+  ) {
+    throw new AgentRunPersistenceError(
+      "STEP_TRANSITION_INVALID",
+      `Transisi plan step dari ${step.status} ke ${input.status} tidak valid`,
+    );
+  }
+
   const updatedAt = input.updatedAt ?? new Date();
-  const isTargetTerminal = terminalStatus(input.status);
+  const isTargetTerminal =
+    input.status !== "PENDING" && input.status !== "RUNNING";
   const startedAt = step.started_at ?? updatedAt;
+  const startsNow = input.status === "RUNNING";
+  const isPendingCancellation =
+    step.status === "PENDING" &&
+    (input.status === "SKIPPED" || input.status === "CANCELLED");
 
   const updated = await database.agent_task_plan_steps.updateMany({
     where: { id: input.stepId, status: step.status },
     data: {
       status: input.status,
       started_at:
-        input.status === "RUNNING" || isTargetTerminal
+        startsNow || (isTargetTerminal && !isPendingCancellation)
           ? startedAt
           : undefined,
       finished_at: isTargetTerminal ? updatedAt : null,
       duration_ms:
-        isTargetTerminal
+        isTargetTerminal && !isPendingCancellation
           ? durationMs(startedAt, updatedAt)
           : undefined,
       updated_at: updatedAt,
@@ -442,7 +493,11 @@ export async function failOpenAgentPersistence<T>(
   try {
     return await operation();
   } catch (error) {
-    logger.error(context, safeAgentPersistenceError(error));
+    try {
+      logger.error(context, safeAgentPersistenceError(error));
+    } catch {
+      // Logger failure must not turn a fail-open persistence error into a throw.
+    }
     return null;
   }
 }
