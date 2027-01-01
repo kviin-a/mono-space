@@ -39,7 +39,10 @@ import {
   createAgentRun,
   failOpenAgentPersistence,
 } from "@/services/agent-run.service";
-import { createRunFinishGuard } from "./lifecycle";
+import {
+  completeGeminiChatFinish,
+  createRunFinishGuard,
+} from "./lifecycle";
 import { parseChatRequest } from "./validation";
 
 function errorResponse(
@@ -451,51 +454,12 @@ export async function POST(request: Request) {
           usage: event.totalUsage,
         });
 
-        // Jangan simpan jawaban dari proses yang gagal.
-        if (
-          event.finishReason === "error" ||
-          !event.text.trim()
-        ) {
-          await finishRun({
-            status: "FAILED",
-            errorCode:
-              event.finishReason === "error"
-                ? "AI_STREAM_ERROR"
-                : "EMPTY_RESPONSE",
-            errorMessage:
-              event.finishReason === "error"
-                ? "Gemini gagal menyelesaikan stream"
-                : "Gemini mengembalikan jawaban kosong",
-          });
-          return;
-        }
-
-        try {
-          const saved = await saveAssistantMessage(
-            auth.user.id,
-            conversationId,
-            event.text,
-          );
-
-          if (!saved) {
-            console.error(
-              "MONO SPACE AI: assistant message not saved.",
-              { conversationId },
-            );
-          }
-        } catch (error) {
-          console.error(
-            "MONO SPACE AI: assistant persistence failed.",
-            {
-              conversationId,
-              error,
-            },
-          );
-        }
-
-        await finishRun({
-          status: "SUCCESS",
-          summary: event.text,
+        await completeGeminiChatFinish({
+          event,
+          userId: auth.user.id,
+          conversationId,
+          saveAssistantMessage,
+          finishRun,
         });
       },
 

@@ -556,6 +556,34 @@ it("creates and completes FAST_PATH runs for stock snapshot and restock preview"
   assert.ok(restockRun.summary?.length);
 });
 
+it("keeps FAST_PATH chat response successful when Agent Run persistence fails", async () => {
+  const message = "Stok fail-open observability";
+  await prisma.$executeRawUnsafe(
+    "RENAME TABLE `agent_runs` TO `agent_runs_failopen`",
+  );
+
+  try {
+    const response = await fetch(`${baseUrl}/api/agent/chat`, {
+      method: "POST",
+      headers: { ...headers(ownerCookie), "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).length > 0);
+  } finally {
+    await prisma.$executeRawUnsafe(
+      "RENAME TABLE `agent_runs_failopen` TO `agent_runs`",
+    );
+  }
+
+  assert.equal(
+    await prisma.agent_runs.count({
+      where: { request_text: message },
+    }),
+    0,
+  );
+});
+
 it("allows STAFF to view recommendations but blocks mutations", async () => {
   const recommendation = await createPendingRecommendation("HTTP-RBAC-STAFF-VIEW");
   const listResponse = await fetch(`${baseUrl}/api/purchases`, {
