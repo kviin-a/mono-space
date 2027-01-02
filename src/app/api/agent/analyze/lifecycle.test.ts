@@ -6,7 +6,7 @@ import {
 } from "./lifecycle";
 
 describe("Stock analysis Agent Run lifecycle", () => {
-  it("finishes SUCCESS with summary and created recommendation", async () => {
+  it("finishes SUCCESS with empty recommendations as not created", async () => {
     const calls: Array<{
       status: string;
       summary?: string | null;
@@ -26,7 +26,54 @@ describe("Stock analysis Agent Run lifecycle", () => {
     assert.deepEqual(calls, [{
       status: "SUCCESS",
       summary: "Analisis selesai",
+      createdRecommendation: false,
+    }]);
+  });
+
+  it("finishes SUCCESS with recommendation item as created", async () => {
+    const calls: Array<{
+      status: string;
+      summary?: string | null;
+      createdRecommendation?: boolean;
+    }> = [];
+
+    await completeAnalyzeRun({
+      data: {
+        aiSummary: "Analisis selesai",
+        recommendations: [{ purchaseId: "1" }],
+      },
+      finishRun: async (input) => {
+        calls.push(input);
+      },
+    });
+
+    assert.deepEqual(calls, [{
+      status: "SUCCESS",
+      summary: "Analisis selesai",
       createdRecommendation: true,
+    }]);
+  });
+
+  it("finishes SUCCESS with undefined recommendations as not created", async () => {
+    const calls: Array<{
+      status: string;
+      summary?: string | null;
+      createdRecommendation?: boolean;
+    }> = [];
+
+    await completeAnalyzeRun({
+      data: {
+        aiSummary: "Analisis selesai",
+      },
+      finishRun: async (input) => {
+        calls.push(input);
+      },
+    });
+
+    assert.deepEqual(calls, [{
+      status: "SUCCESS",
+      summary: "Analisis selesai",
+      createdRecommendation: false,
     }]);
   });
 

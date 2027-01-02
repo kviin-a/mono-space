@@ -27,7 +27,9 @@ export async function completeAnalyzeRun({
   await finishRun({
     status: "SUCCESS",
     summary: data.aiSummary ?? data.message ?? "Analisis stok selesai",
-    createdRecommendation: Array.isArray(data.recommendations),
+    createdRecommendation:
+      Array.isArray(data.recommendations) &&
+      data.recommendations.length > 0,
   });
 }
 
