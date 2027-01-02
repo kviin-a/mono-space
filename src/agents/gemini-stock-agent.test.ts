@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { finalizeGeminiStockAnalysis } from "./gemini-stock-agent";
+import {
+  analyzeStockWithGemini,
+  finalizeGeminiStockAnalysis,
+} from "./gemini-stock-agent";
 import type { MonoSpaceAgentState } from "./mono-space.agent";
 
 function stateWithCreated(): MonoSpaceAgentState {
@@ -35,6 +38,36 @@ describe("Gemini final response fallback", () => {
     );
 
     assert.equal(result.aiSummary, "Ringkasan berhasil");
+  });
+
+  describe("Gemini stock analysis runId", () => {
+    it("passes runId to agent tools", async () => {
+      let capturedRunId: bigint | null | undefined;
+      const state = stateWithCreated();
+      const createTools = (input: {
+        runId?: bigint | null;
+      }) => {
+        capturedRunId = input.runId;
+        return {
+          tools: {},
+          state,
+        };
+      };
+      const generateText = async () => ({ text: "Ringkasan berhasil" });
+
+      const result = await analyzeStockWithGemini(
+        BigInt(1),
+        "id",
+        BigInt(7),
+        {
+          createTools: createTools as never,
+          generateText: generateText as never,
+        },
+      );
+
+      assert.equal(capturedRunId, BigInt(7));
+      assert.equal(result.aiSummary, "Ringkasan berhasil");
+    });
   });
 
   it("menghasilkan fallback aman ketika final generation kosong", () => {

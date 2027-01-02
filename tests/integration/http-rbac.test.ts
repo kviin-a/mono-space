@@ -480,6 +480,25 @@ it("keeps agent analyze OWNER-only and chat available to OWNER/STAFF", async () 
   const ownerAnalyzeBody = await ownerAnalyze.json();
   assert.equal(ownerAnalyzeBody.error.code, "AI_NOT_CONFIGURED");
 
+  const failedAnalyzeRun = await prisma.agent_runs.findFirstOrThrow({
+    where: {
+      request_text: "Analisis stok",
+      execution_type: "ANALYZE",
+      status: "FAILED",
+      error_code: "AI_NOT_CONFIGURED",
+    },
+    select: {
+      user_id: true,
+      model_id: true,
+    },
+  });
+  const owner = await prisma.users.findUniqueOrThrow({
+    where: { email: ownerEmail },
+    select: { id: true },
+  });
+  assert.equal(failedAnalyzeRun.user_id, owner.id);
+  assert.ok(failedAnalyzeRun.model_id);
+
   for (const cookie of [ownerCookie, staffCookie]) {
     const chat = await fetch(`${baseUrl}/api/agent/chat`, {
       method: "POST",

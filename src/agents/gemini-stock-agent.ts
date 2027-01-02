@@ -6,6 +6,10 @@ import {
 } from "@/agents/mono-space.agent";
 import type { MonoSpaceAgentState } from "@/agents/mono-space.agent";
 
+export function getGeminiStockModelId() {
+  return process.env.GEMINI_MODEL?.trim() || "gemini-helium";
+}
+
 export function finalizeGeminiStockAnalysis(
   resultText: string,
   state: MonoSpaceAgentState,
@@ -65,12 +69,21 @@ export function finalizeGeminiStockAnalysis(
 export async function analyzeStockWithGemini(
   userId: bigint,
   locale: "en" | "id" = "id",
+  runId: bigint | null = null,
+  dependencies?: {
+    createTools?: typeof createMonoSpaceAgentTools;
+    generateText?: typeof generateText;
+  },
 ) {
-  const modelId = process.env.GEMINI_MODEL?.trim() || "gemini-helium";
-  const { tools, state } = createMonoSpaceAgentTools({
+  const modelId = getGeminiStockModelId();
+  const createTools =
+    dependencies?.createTools ?? createMonoSpaceAgentTools;
+  const generate = dependencies?.generateText ?? generateText;
+  const { tools, state } = createTools({
     userId,
     role: "OWNER",
     allowRecommendationCreation: true,
+    runId,
   });
 
   const languageInstruction =
@@ -79,7 +92,7 @@ export async function analyzeStockWithGemini(
       : "Jawab ringkas dalam Bahasa Indonesia.";
 
   try {
-    const result = await generateText({
+    const result = await generate({
       model: google(modelId),
       instructions:
         MONO_SPACE_AGENT_INSTRUCTIONS +
