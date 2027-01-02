@@ -190,8 +190,13 @@ export function createMonoSpaceAgentTools({
             state.plans.push(input);
             const saved = state.plans.length;
 
+            let persistenceStatus:
+              | "PERSISTED"
+              | "FAILED"
+              | "SKIPPED" = "SKIPPED";
+
             if (runId) {
-              await failOpenAgentPersistence(
+              const persistedPlan = await failOpenAgentPersistence(
                 () =>
                   planPersistence.create({
                     runId,
@@ -200,9 +205,16 @@ export function createMonoSpaceAgentTools({
                   }),
                 "Agent Task plan create persistence failed",
               );
+              persistenceStatus = persistedPlan
+                ? "PERSISTED"
+                : "FAILED";
             }
 
-            return { saved };
+            return {
+              saved,
+              persisted: persistenceStatus === "PERSISTED",
+              persistenceStatus,
+            };
           }),
         tracePersistence,
       ),

@@ -205,7 +205,11 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
         const fake = fakeTracePersistence();
         const output = await executeUpdatePlan(fake.persistence);
 
-        assert.deepEqual(output, { saved: 1 });
+        assert.deepEqual(output, {
+          saved: 1,
+          persisted: true,
+          persistenceStatus: "PERSISTED",
+        });
         assert.equal(fake.calls.length, 2);
         assert.equal(fake.calls[0].kind, "create");
         assert.equal(fake.calls[0].status, "RUNNING");
@@ -246,7 +250,11 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
         });
         assert.deepEqual(
           await executeUpdatePlan(fake.persistence),
-          { saved: 1 },
+          {
+            saved: 1,
+            persisted: true,
+            persistenceStatus: "PERSISTED",
+          },
         );
         assert.equal(fake.calls.length, 0);
       });
@@ -257,7 +265,11 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
         });
         assert.deepEqual(
           await executeUpdatePlan(fake.persistence),
-          { saved: 1 },
+          {
+            saved: 1,
+            persisted: true,
+            persistenceStatus: "PERSISTED",
+          },
         );
         assert.equal(fake.calls.length, 1);
       });
@@ -266,7 +278,11 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
         const fake = fakeTracePersistence();
         assert.deepEqual(
           await executeUpdatePlan(fake.persistence, null),
-          { saved: 1 },
+          {
+            saved: 1,
+            persisted: false,
+            persistenceStatus: "SKIPPED",
+          },
         );
         assert.equal(fake.calls.length, 0);
       });
@@ -280,7 +296,11 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
         });
         assert.deepEqual(
           await executeUpdatePlan(fake.persistence),
-          { saved: 1 },
+          {
+            saved: 1,
+            persisted: true,
+            persistenceStatus: "PERSISTED",
+          },
         );
       });
 
@@ -314,7 +334,18 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
           tool.update_plan.execute({ steps: ["A", "B"] }),
           tool.update_plan.execute({ steps: ["C", "D"] }),
         ]);
-        assert.deepEqual(results, [{ saved: 1 }, { saved: 2 }]);
+        assert.deepEqual(results, [
+          {
+            saved: 1,
+            persisted: true,
+            persistenceStatus: "PERSISTED",
+          },
+          {
+            saved: 2,
+            persisted: true,
+            persistenceStatus: "PERSISTED",
+          },
+        ]);
         assert.equal(fake.calls.filter((call) => call.kind === "create").length, 2);
       });
 
@@ -444,7 +475,11 @@ describe("Mono Space Agent Task Plan persistence", () => {
     const fake = fakePlanPersistence();
     const execution = executeUpdatePlan(fake.persistence);
 
-    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.deepEqual(await execution.execute, {
+      saved: 1,
+      persisted: true,
+      persistenceStatus: "PERSISTED",
+    });
     assert.equal(fake.calls.length, 1);
     assert.equal(fake.calls[0].runId, BigInt(7));
     assert.equal(fake.calls[0].reason, "password=secret");
@@ -459,7 +494,11 @@ describe("Mono Space Agent Task Plan persistence", () => {
     const fake = fakePlanPersistence();
     const execution = executeUpdatePlan(fake.persistence, null);
 
-    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.deepEqual(await execution.execute, {
+      saved: 1,
+      persisted: false,
+      persistenceStatus: "SKIPPED",
+    });
     assert.equal(fake.calls.length, 0);
     assert.deepEqual(execution.state.plans, [execution.input]);
   });
@@ -470,7 +509,11 @@ describe("Mono Space Agent Task Plan persistence", () => {
     });
     const execution = executeUpdatePlan(fake.persistence);
 
-    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.deepEqual(await execution.execute, {
+      saved: 1,
+      persisted: false,
+      persistenceStatus: "FAILED",
+    });
     assert.equal(fake.calls.length, 1);
     assert.deepEqual(execution.state.plans, [execution.input]);
   });
@@ -484,7 +527,11 @@ describe("Mono Space Agent Task Plan persistence", () => {
     });
     const execution = executeUpdatePlan(fake.persistence);
 
-    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.deepEqual(await execution.execute, {
+      saved: 1,
+      persisted: false,
+      persistenceStatus: "FAILED",
+    });
     assert.equal(fake.calls.length, 1);
     assert.deepEqual(execution.state.plans, [execution.input]);
   });
@@ -520,7 +567,18 @@ describe("Mono Space Agent Task Plan persistence", () => {
       }),
     ]);
 
-    assert.deepEqual(results, [{ saved: 1 }, { saved: 2 }]);
+    assert.deepEqual(results, [
+      {
+        saved: 1,
+        persisted: true,
+        persistenceStatus: "PERSISTED",
+      },
+      {
+        saved: 2,
+        persisted: true,
+        persistenceStatus: "PERSISTED",
+      },
+    ]);
     assert.equal(fake.calls.length, 2);
     assert.deepEqual(
       fake.calls.map((call) => call.reason),
