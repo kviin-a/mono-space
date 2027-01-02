@@ -3,12 +3,22 @@ import { describe, it } from "node:test";
 import {
   createMonoSpaceAgentTools,
   serializeAgentToolTraceOutput,
+  type TaskPlanPersistence,
   type ToolTracePersistence,
 } from "./mono-space.agent";
 import {
   AgentRunPersistenceError,
 } from "@/services/agent-run.service";
 import { sanitizeAgentTraceInput } from "@/lib/agent-trace-sanitizer";
+
+const noopPlanPersistence = {
+  create: async () => ({ id: BigInt(1) }),
+} as unknown as TaskPlanPersistence;
+
+const noopTracePersistence = {
+  create: async () => ({ id: BigInt(1) }),
+  finish: async () => ({ id: BigInt(1) }),
+} as unknown as ToolTracePersistence;
 
 describe("Mono Space Agent RBAC dan pembatasan mode", () => {
   it("OWNER pada chat biasa hanya mendapat preview, bukan tool pembuatan rekomendasi", () => {
@@ -133,6 +143,7 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
               input: sanitizeAgentTraceInput(input.inputSafe),
               status: "RUNNING",
             });
+
             return { id: BigInt(sequence) };
           },
           finish: async (
@@ -172,6 +183,7 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
           role: "OWNER",
           runId,
           tracePersistence,
+          planPersistence: noopPlanPersistence,
         });
         const tool = tools as unknown as {
           update_plan: {
@@ -288,6 +300,7 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
           role: "OWNER",
           runId: BigInt(7),
           tracePersistence: fake.persistence,
+          planPersistence: noopPlanPersistence,
         });
         const tool = tools as unknown as {
           update_plan: {
@@ -361,6 +374,175 @@ describe("Mono Space Agent Tool Trace wrapper", () => {
           "Tool output unavailable",
         );
       });
+});
+
+describe("Mono Space Agent Task Plan persistence", () => {
+  function fakePlanPersistence({
+    createError,
+  }: {
+    createError?: Error;
+  } = {}) {
+    const calls: Array<{
+      runId: bigint;
+      reason?: string | null;
+      steps: string[];
+    }> = [];
+
+    const persistence = {
+      create: async (input: {
+        runId: bigint;
+        reason?: string | null;
+        steps: string[];
+      }) => {
+        calls.push(input);
+        if (createError) throw createError;
+        return { id: BigInt(1) };
+      },
+    };
+
+    return {
+      calls,
+      persistence:
+        persistence as unknown as TaskPlanPersistence,
+    };
+  }
+
+  function executeUpdatePlan(
+    planPersistence: TaskPlanPersistence,
+    runId: bigint | null = BigInt(7),
+  ) {
+    const { tools, state } = createMonoSpaceAgentTools({
+      userId: BigInt(1),
+      role: "OWNER",
+      runId,
+      tracePersistence: noopTracePersistence,
+      planPersistence,
+    });
+    const tool = tools as unknown as {
+      update_plan: {
+        execute: (
+          input: {
+            steps: string[];
+            reason?: string;
+          },
+        ) => Promise<unknown>;
+      };
+    };
+    const input = {
+      steps: ["Baca stok", "Baca penjualan"],
+      reason: "password=secret",
+    };
+
+    return {
+      execute: tool.update_plan.execute(input),
+      input,
+      state,
+    };
+  }
+
+  it("run ID available persists plan and updates memory", async () => {
+    const fake = fakePlanPersistence();
+    const execution = executeUpdatePlan(fake.persistence);
+
+    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.equal(fake.calls.length, 1);
+    assert.equal(fake.calls[0].runId, BigInt(7));
+    assert.equal(fake.calls[0].reason, "password=secret");
+    assert.deepEqual(fake.calls[0].steps, [
+      "Baca stok",
+      "Baca penjualan",
+    ]);
+    assert.deepEqual(execution.state.plans, [execution.input]);
+  });
+
+  it("null run ID skips persistence and updates memory", async () => {
+    const fake = fakePlanPersistence();
+    const execution = executeUpdatePlan(fake.persistence, null);
+
+    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.equal(fake.calls.length, 0);
+    assert.deepEqual(execution.state.plans, [execution.input]);
+  });
+
+  it("plan persistence failure is fail-open", async () => {
+    const fake = fakePlanPersistence({
+      createError: new Error("database unavailable"),
+    });
+    const execution = executeUpdatePlan(fake.persistence);
+
+    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.equal(fake.calls.length, 1);
+    assert.deepEqual(execution.state.plans, [execution.input]);
+  });
+
+  it("terminal run plan persistence is fail-open", async () => {
+    const fake = fakePlanPersistence({
+      createError: new AgentRunPersistenceError(
+        "RUN_TERMINAL",
+        "Agent Run sudah selesai",
+      ),
+    });
+    const execution = executeUpdatePlan(fake.persistence);
+
+    assert.deepEqual(await execution.execute, { saved: 1 });
+    assert.equal(fake.calls.length, 1);
+    assert.deepEqual(execution.state.plans, [execution.input]);
+  });
+
+  it("parallel actual update_plan executions persist two plans", async () => {
+    const fake = fakePlanPersistence();
+    const { tools, state } = createMonoSpaceAgentTools({
+      userId: BigInt(1),
+      role: "OWNER",
+      runId: BigInt(7),
+      tracePersistence: noopTracePersistence,
+      planPersistence: fake.persistence,
+    });
+    const tool = tools as unknown as {
+      update_plan: {
+        execute: (
+          input: {
+            steps: string[];
+            reason?: string;
+          },
+        ) => Promise<unknown>;
+      };
+    };
+
+    const results = await Promise.all([
+      tool.update_plan.execute({
+        steps: ["A", "B"],
+        reason: "first",
+      }),
+      tool.update_plan.execute({
+        steps: ["C", "D"],
+        reason: "second",
+      }),
+    ]);
+
+    assert.deepEqual(results, [{ saved: 1 }, { saved: 2 }]);
+    assert.equal(fake.calls.length, 2);
+    assert.deepEqual(
+      fake.calls.map((call) => call.reason),
+      ["first", "second"],
+    );
+    assert.deepEqual(
+      state.plans.map((plan) => plan.reason),
+      ["first", "second"],
+    );
+  });
+
+  it("input original is not mutated by plan persistence", async () => {
+    const fake = fakePlanPersistence();
+    const execution = executeUpdatePlan(fake.persistence);
+    const originalSteps = [...execution.input.steps];
+
+    await execution.execute;
+
+    assert.deepEqual(execution.input.steps, originalSteps);
+    assert.equal(execution.input.reason, "password=secret");
+    assert.deepEqual(execution.state.plans[0], execution.input);
+  });
 });
 
 describe("Mono Space Agent create_recommendations validasi snapshot lanjutan", () => {

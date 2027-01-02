@@ -12,6 +12,7 @@ import {
 } from "@/agents/stock-monitor.agent";
 import { getDashboardOverview } from "@/services/dashboard.service";
 import {
+  createAgentTaskPlan,
   createAgentToolTrace,
   finishAgentToolTrace,
   failOpenAgentPersistence,
@@ -43,9 +44,17 @@ export type ToolTracePersistence = {
   finish: typeof finishAgentToolTrace;
 };
 
+export type TaskPlanPersistence = {
+  create: typeof createAgentTaskPlan;
+};
+
 const defaultToolTracePersistence: ToolTracePersistence = {
   create: createAgentToolTrace,
   finish: finishAgentToolTrace,
+};
+
+const defaultTaskPlanPersistence: TaskPlanPersistence = {
+  create: createAgentTaskPlan,
 };
 
 export function serializeAgentToolTraceOutput(output: unknown) {
@@ -146,6 +155,7 @@ export function createMonoSpaceAgentTools({
   allowRecommendationCreation = false,
   runId = null,
   tracePersistence = defaultToolTracePersistence,
+  planPersistence = defaultTaskPlanPersistence,
   toolExecutionOverrides = {},
 }: {
   userId: bigint;
@@ -153,6 +163,7 @@ export function createMonoSpaceAgentTools({
   allowRecommendationCreation?: boolean;
   runId?: bigint | null;
   tracePersistence?: ToolTracePersistence;
+  planPersistence?: TaskPlanPersistence;
   toolExecutionOverrides?: ToolExecutionOverrides;
 }) {
   const state: MonoSpaceAgentState = {
@@ -177,7 +188,21 @@ export function createMonoSpaceAgentTools({
         toolExecutionOverrides.update_plan ??
           (async (input) => {
             state.plans.push(input);
-            return { saved: state.plans.length };
+            const saved = state.plans.length;
+
+            if (runId) {
+              await failOpenAgentPersistence(
+                () =>
+                  planPersistence.create({
+                    runId,
+                    reason: input.reason,
+                    steps: input.steps,
+                  }),
+                "Agent Task plan create persistence failed",
+              );
+            }
+
+            return { saved };
           }),
         tracePersistence,
       ),

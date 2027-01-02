@@ -150,6 +150,7 @@ function databaseFake() {
           id: planId,
           run_id: data.run_id as bigint,
           revision: data.revision as number,
+          reason: data.reason as string | null,
         };
         plans.set(planId.toString(), row);
         const createdSteps = (
@@ -160,6 +161,7 @@ function databaseFake() {
             id: stepId,
             plan_id: planId,
             sequence: (item.sequence as number) ?? index + 1,
+            step_text: item.step_text as string,
             status: item.status as string,
             started_at: null,
           };
@@ -445,6 +447,27 @@ describe("Task plan persistence", () => {
     assert.equal(plan.revision, 1);
     assert.equal(plan.agent_task_plan_steps.length, 2);
     assert.equal(plan.agent_task_plan_steps[0].sequence, 1);
+  });
+
+  it("sanitizes sensitive plan reason and step text", async () => {
+    const database = databaseFake();
+    const run = await createAgentRun({
+      userId: BigInt(1),
+      executionType: "CHAT",
+      requestText: "rencana",
+    }, database as unknown as AgentPersistenceDatabase);
+    const plan = await createAgentTaskPlan({
+      runId: run.id,
+      reason: "password=secret",
+      steps: ["Baca token=session", "Baca apiKey=AIza123456789012345678901234567890"],
+    }, database as unknown as AgentPersistenceDatabase);
+
+    assert.equal(plan.reason?.includes("secret"), false);
+    assert.equal(plan.agent_task_plan_steps[0].step_text.includes("session"), false);
+    assert.equal(
+      plan.agent_task_plan_steps[1].step_text.includes("AIza"),
+      false,
+    );
   });
 
   it("rejects plan on terminal run", async () => {

@@ -16,7 +16,7 @@ function redactText(value: string) {
     .replace(/\b(Bearer\s+)\S+/gi, "$1[REDACTED]")
     .replace(/\b(mysql|mariadb):\/\/[^@\s]+@/gi, "$1://[REDACTED]@")
     .replace(/\b(session[_-]?token|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
-    .replace(/\b(password|passwd|secret|api.?key|authorization|cookie|credential|database.?url)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/\b(password|passwd|secret|api.?key|authorization|cookie|credential|database.?url|token)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
     .replace(/[\r\n]+/g, " ")
     .slice(0, maxTextLength);
 }
